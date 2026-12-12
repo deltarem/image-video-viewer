@@ -35,7 +35,7 @@ export async function makeBasicFixture(root?: string): Promise<BasicFixture> {
   };
 }
 
-if (isMain(import.meta.url)) {
+if (isMain("make-basic")) {
   const args = parseArgs(process.argv.slice(2));
   const out = typeof args.out === "string" ? args.out : path.join(DEFAULT_OUT, "basic");
   makeBasicFixture(path.resolve(out))

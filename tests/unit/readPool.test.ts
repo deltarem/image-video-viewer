@@ -45,7 +45,7 @@ describe("ReadPool (spike S2, plan T1.3)", () => {
 
   it("a slow query on one thread does not delay a query on the other", async () => {
     const slowStart = performance.now();
-    const slow = pool.query(dbPath, "SELECT count(*) AS n FROM t", [], 1000);
+    const slow = pool.query(dbPath, "SELECT count(*) AS n FROM t", [], { delayMs: 1000 });
     const fastStart = performance.now();
     const fast = await pool.query(dbPath, "SELECT count(*) AS n FROM t");
     const fastMs = performance.now() - fastStart;

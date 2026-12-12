@@ -96,50 +96,50 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ### 5.1 Server foundations
 
-- [ ] **T1.1 App data and launcher.** `scripts/start.ps1`: resolve `%LOCALAPPDATA%\LocalMediaViewer`, delete the catalogue files, check Node, FFmpeg and FFprobe, set `NEXT_TELEMETRY_DISABLED=1`, start `dist/worker.js` and `next start -H 127.0.0.1 -p 3210`, open the browser, restart the worker up to 3 times, stop both and delete the catalogue on exit.
+- [x] **T1.1 App data and launcher.** `scripts/start.ps1`: resolve `%LOCALAPPDATA%\LocalMediaViewer`, delete the catalogue files, check Node, FFmpeg and FFprobe, set `NEXT_TELEMETRY_DISABLED=1`, start `dist/worker.js` and `next start -H 127.0.0.1 -p 3210`, open the browser, restart the worker up to 3 times, stop both and delete the catalogue on exit.
   Spec 3.1, 4.1, 13. Done when: start and Ctrl+C leave no processes and no catalogue behind.
-- [ ] **T1.2 Catalogue schema and migrations.** `src/server/db/schema.sql` with all tables and indexes from spec 4.2, WAL mode, `busy_timeout`. Shared open helper for server, read pool and worker.
+- [x] **T1.2 Catalogue schema and migrations.** `src/server/db/schema.sql` with all tables and indexes from spec 4.2, WAL mode, `busy_timeout`. Shared open helper for server, read pool and worker.
   Done when: schema loads on an empty file and a unit test checks every index exists.
-- [ ] **T1.3 Read pool.** `src/server/readPool.ts` with 2 threads and read-only connections, typed query messages, request abort support.
+- [x] **T1.3 Read pool.** `src/server/readPool.ts` with 2 threads and read-only connections, typed query messages, request abort support.
   Done when: a slow query on one thread does not delay another request (unit test with an artificial delay).
-- [ ] **T1.4 Request guard and session.** Host check, Origin and CSRF check, session cookie, error helper with stable codes, security headers (spec 8.1). `GET /api/session`.
+- [x] **T1.4 Request guard and session.** Host check, Origin and CSRF check, session cookie, error helper with stable codes, security headers (spec 8.1). `GET /api/session`.
   Done when: unit tests cover a wrong Host, a missing token, a wrong Origin and a valid request.
-- [ ] **T1.5 Shared schemas and errors.** `src/shared/api.ts` (types), `src/shared/schemas.ts` (zod), `src/shared/errors.ts` (codes from spec 8).
+- [x] **T1.5 Shared schemas and errors.** `src/shared/api.ts` (types), `src/shared/schemas.ts` (zod), `src/shared/errors.ts` (codes from spec 8).
   Done when: route handlers and the client import the same types.
 
 ### 5.2 Root selection
 
-- [ ] **T1.6 FolderPicker.** `FolderPicker` interface, Windows implementation from S1, stub implementation driven by `MEDIA_VIEWER_PICKER=stub` and a test-controlled response file. Global lock in `service_state`, 10-minute timeout.
+- [x] **T1.6 FolderPicker.** `FolderPicker` interface, Windows implementation from S1, stub implementation driven by `MEDIA_VIEWER_PICKER=stub` and a test-controlled response file. Global lock in `service_state`, 10-minute timeout.
   Spec 5.2. Done when: stub and real picker both satisfy the same contract test.
-- [ ] **T1.7 Root validation.** `isSupportedLocation`, realpath, directory check, readability, app data check. Unit test U10.
+- [x] **T1.7 Root validation.** `isSupportedLocation`, realpath, directory check, readability, app data check. Unit test U10.
   Spec 5.3. Done when: U3 and U10 pass.
-- [ ] **T1.8 `POST /api/roots/pick`.** Commit transaction from spec 5.3, 201/204/409/422/500 responses, `startAt: "lastFailed"`.
+- [x] **T1.8 `POST /api/roots/pick`.** Commit transaction from spec 5.3, 201/204/409/422/500 responses, `startAt: "lastFailed"`.
   Done when: API tests cover each response code.
 
 ### 5.3 Scanner
 
-- [ ] **T1.9 Natural sort keys.** `src/shared/naturalKey.ts` and test U1.
+- [x] **T1.9 Natural sort keys.** `src/shared/naturalKey.ts` and test U1.
   Spec 6.3. Done when: U1 passes.
-- [ ] **T1.10 Online-only check.** `src/shared/fileAttributes.ts` using `koffi`, with a mockable interface.
+- [x] **T1.10 Online-only check.** `src/shared/fileAttributes.ts` using `koffi`, with a mockable interface.
   Spec 6.7. Done when: the scanner part of U9 passes with the mock, and S6 confirmed real behaviour.
-- [ ] **T1.11 Worker job loop.** `src/worker/main.ts`: poll jobs every 100 ms, heartbeat every 2 s, mark interrupted scans and start a new generation on startup, cancel jobs for inactive roots.
+- [x] **T1.11 Worker job loop.** `src/worker/main.ts`: poll jobs every 100 ms, heartbeat every 2 s, mark interrupted scans and start a new generation on startup, cancel jobs for inactive roots.
   Spec 3.1. Done when: killing and restarting the worker mid-scan produces a complete new generation.
-- [ ] **T1.12 Scanner.** Breadth-first walk, 4 directory reads in flight, extension filter, link skip, drive-root exclusions, skipped rows, batched inserts, `availability`, active-generation checks before each write.
+- [x] **T1.12 Scanner.** Breadth-first walk, 4 directory reads in flight, extension filter, link skip, drive-root exclusions, skipped rows, batched inserts, `availability`, active-generation checks before each write.
   Spec 6.1, 6.2, 6.7. Done when: U6 passes on the edge-case fixture.
-- [ ] **T1.13 Status and folder routes.** `GET /api/roots/{id}/status`, `GET /api/folders/{id}`, `GET /api/folders/{id}/children`.
+- [x] **T1.13 Status and folder routes.** `GET /api/roots/{id}/status`, `GET /api/folders/{id}`, `GET /api/folders/{id}/children`.
   Spec 8.2, 8.3. Done when: API tests pass against the basic fixture.
 
 ### 5.4 UI
 
-- [ ] **T1.14 App shell.** `MediaDashboard` with toolbar, resizable tree panel and grid area; TanStack Query provider; session bootstrap.
+- [x] **T1.14 App shell.** `MediaDashboard` with toolbar, resizable tree panel and grid area; TanStack Query provider; session bootstrap.
   Brand 8.2. Done when: the layout matches the brand sketch in both themes.
-- [ ] **T1.15 Welcome and RootPicker.** Welcome card, picker states, validation error messages with Retry and Choose another folder.
+- [x] **T1.15 Welcome and RootPicker.** Welcome card, picker states, validation error messages with Retry and Choose another folder.
   Spec 5.1, 9.7. Brand 8.1, 10. Done when: Playwright with the stub covers cancel, success, unreadable and network cases.
-- [ ] **T1.16 ScanStatus.** Status text with counts, skipped Details popover, failure text.
+- [x] **T1.16 ScanStatus.** Status text with counts, skipped Details popover, failure text.
   Spec 9.2. Done when: component test renders each state.
-- [ ] **T1.17 FolderTree.** Virtualised flattened tree, lazy children, keyboard navigation, selection, skipped folders, 1-second polling of expanded folders during a scan.
+- [x] **T1.17 FolderTree.** Virtualised flattened tree, lazy children, keyboard navigation, selection, skipped folders, 1-second polling of expanded folders during a scan.
   Spec 9.3. Done when: C1 passes and the tree handles 5,000 folders smoothly.
-- [ ] **T1.18 Breadcrumbs.** From `ancestors`, segment selection, overflow menu.
+- [x] **T1.18 Breadcrumbs.** From `ancestors`, segment selection, overflow menu.
   Spec 9.1. Brand 9. Done when: selecting any segment selects that folder.
 
 **Phase 1 exit:** U1, U3, U6, U9 (scanner part), U10, C1 and M1 pass. A user can pick the large fixture and watch the tree fill in while the count rises.
@@ -206,7 +206,7 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 - [ ] **T3.1 Range parser.** Spec 12.2 rules and test U2.
   Done when: U2 passes.
-- [ ] **T3.2 `GET`/`HEAD /api/media/{id}/content`.** Built on S3: path safety, signature MIME, 200/206/416, handle closed on abort including requests aborted before the stream exists (spec 12.2), `online_only`. Reuse `spikes/s3-browser.ts` as the handle-leak check.
+- [ ] **T3.2 `GET`/`HEAD /api/media/{id}/content`.** Built on S3: path safety, signature MIME, 200/206/416, handle closed on abort including requests aborted before the stream exists (spec 12.2), `online_only`. Reuse `spikes/s3-browser.ts` as the handle-leak check (removed with the spike routes in phase 1; restore it from git commit `7edad0c`).
   Spec 12. Done when: E11 passes and handle counts return to zero after 1,000 seeks.
 
 ### 7.2 Carousel

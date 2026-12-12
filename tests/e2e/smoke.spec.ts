@@ -11,7 +11,7 @@ test.describe("app shell", () => {
       const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       expect(bg).toBe(scheme === "dark" ? "rgb(20, 20, 20)" : "rgb(244, 244, 244)");
 
-      await page.screenshot({ path: testInfo.outputPath(`shell-${scheme}.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`welcome-${scheme}.png`) });
     });
   }
 
@@ -21,9 +21,9 @@ test.describe("app shell", () => {
     expect(res.headers()["content-type"]).toContain("image/svg+xml");
   });
 
-  test("spike routes are hidden unless enabled", async ({ request }) => {
-    test.skip(process.env.MEDIA_VIEWER_SPIKES === "1", "server started with spikes enabled");
-    const res = await request.get("/api/spike/s2/ping");
-    expect(res.status()).toBe(404);
+  test("pages forbid framing", async ({ request }) => {
+    const res = await request.get("/");
+    expect(res.headers()["x-frame-options"]).toBe("DENY");
+    expect(res.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
   });
 });

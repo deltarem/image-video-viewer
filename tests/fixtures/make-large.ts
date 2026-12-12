@@ -244,7 +244,7 @@ export async function makeLargeFixture(options: LargeOptions): Promise<LargeMani
   return manifest;
 }
 
-if (isMain(import.meta.url)) {
+if (isMain("make-large")) {
   const args = parseArgs(process.argv.slice(2));
   const count = Number(args.count ?? 10001);
   const layout = args.layout === "flat" ? "flat" : "nested";

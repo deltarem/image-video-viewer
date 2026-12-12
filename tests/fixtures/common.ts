@@ -1,20 +1,22 @@
 // Helpers shared by the fixture generators.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+
 import sharp from "sharp";
 
-export const ASSETS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "assets");
+// Paths resolve from the repository root, the working directory of every test runner and npm script.
+// (No import.meta: Playwright loads these files as CommonJS.)
+export const REPO_ROOT = process.cwd();
+export const ASSETS_DIR = path.join(REPO_ROOT, "tests", "fixtures", "assets");
 // Outside the repository: the edge fixture contains a folder the user cannot list, which breaks
 // tools that walk the project (Prettier, search), and the large sets need tens of gigabytes.
 export const DEFAULT_OUT =
-  process.env.LMV_FIXTURES_DIR ??
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../lmv-fixtures");
+  process.env.LMV_FIXTURES_DIR ?? path.resolve(REPO_ROOT, "..", "lmv-fixtures");
 
-/** True when the module is the script Node was started with. */
-export function isMain(metaUrl: string): boolean {
+/** True when the given generator is the script Node was started with, e.g. isMain("make-edge"). */
+export function isMain(scriptName: string): boolean {
   const entry = process.argv[1];
-  return !!entry && pathToFileURL(path.resolve(entry)).href === metaUrl;
+  return !!entry && path.basename(entry).replace(/\.[cm]?[jt]s$/, "") === scriptName;
 }
 
 export function parseArgs(argv: string[]): Record<string, string | true> {

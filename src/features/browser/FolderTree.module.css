@@ -1,0 +1,103 @@
+.tree {
+  height: 100%;
+  overflow: auto;
+  padding: 4px 0;
+  outline: none;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  right: 4px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row[aria-selected="true"] {
+  background: var(--selected);
+}
+
+/* Keyboard position: shown only while the tree has focus. */
+.tree:focus-visible .row[data-active] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.chevron,
+.chevronSpacer {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.chevron {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.chevron:hover {
+  color: var(--text);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skipped {
+  color: var(--text-muted);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.warning {
+  flex: none;
+  color: var(--warning);
+}
+
+@media (forced-colors: active) {
+  .row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

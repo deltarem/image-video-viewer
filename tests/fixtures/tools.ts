@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { promisify } from "node:util";
 
-const require = createRequire(import.meta.url);
+const require = createRequire(path.resolve("package.json"));
 const execFileAsync = promisify(execFile);
 
 function onPath(exe: string): string | null {

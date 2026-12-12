@@ -1,4 +1,5 @@
-// Minimal read pool used by spike S2. Phase 1 (plan T1.3) hardens this with typed queries and aborts.
+// Read pool: worker_threads holding read-only SQLite connections, so recursive and count
+// queries never block the HTTP event loop (spec 3, plan T1.3).
 import path from "node:path";
 import type { Worker } from "node:worker_threads";
 import type { ReadRequest, ReadResponse } from "./protocol";
@@ -10,49 +11,92 @@ function workerConstructor(): typeof Worker {
   return process.getBuiltinModule("node:worker_threads").Worker;
 }
 
-type Pending = { resolve: (r: ReadResponse) => void };
+export class QueryAborted extends Error {
+  constructor() {
+    super("Query aborted");
+    this.name = "AbortError";
+  }
+}
+
+type Pending = {
+  resolve: (r: ReadResponse) => void;
+  reject: (err: Error) => void;
+  slot: number;
+};
 
 export class ReadPool {
-  private readonly workers: Worker[] = [];
+  private readonly workers: (Worker | null)[] = [];
   private readonly pending = new Map<number, Pending>();
   private nextId = 1;
-  private nextWorker = 0;
+  private nextSlot = 0;
+  private closed = false;
 
-  constructor(size = 2, entry = path.join(process.cwd(), "dist", "read-pool.js")) {
-    const WorkerCtor = workerConstructor();
-    for (let i = 0; i < size; i++) {
-      const w = new WorkerCtor(entry);
-      w.on("message", (res: ReadResponse) => {
-        this.pending.get(res.id)?.resolve(res);
-        this.pending.delete(res.id);
-      });
-      w.unref();
-      this.workers.push(w);
-    }
+  constructor(
+    private readonly size = 2,
+    private readonly entry = path.join(process.cwd(), "dist", "read-pool.js"),
+  ) {
+    for (let i = 0; i < size; i++) this.workers.push(this.spawn(i));
   }
 
-  query(
+  private spawn(slot: number): Worker {
+    const WorkerCtor = workerConstructor();
+    const w = new WorkerCtor(this.entry);
+    w.on("message", (res: ReadResponse) => {
+      const p = this.pending.get(res.id);
+      if (!p) return; // aborted earlier; result discarded
+      this.pending.delete(res.id);
+      p.resolve(res);
+    });
+    // A crashed thread fails its in-flight queries and is replaced.
+    w.on("exit", () => {
+      for (const [id, p] of this.pending) {
+        if (p.slot === slot) {
+          this.pending.delete(id);
+          p.reject(new Error("Read pool thread exited"));
+        }
+      }
+      if (!this.closed) this.workers[slot] = this.spawn(slot);
+    });
+    w.unref();
+    return w;
+  }
+
+  /**
+   * Runs a read-only query on the next thread. An aborted query rejects at once; better-sqlite3
+   * cannot interrupt a running statement, so its result is discarded when it arrives.
+   */
+  query<Row = unknown>(
     dbPath: string,
     sql: string,
     params: unknown[] = [],
-    delayMs?: number,
-  ): Promise<ReadResponse> {
+    options: { signal?: AbortSignal; delayMs?: number } = {},
+  ): Promise<ReadResponse & { rows?: Row[] }> {
+    if (options.signal?.aborted) return Promise.reject(new QueryAborted());
     const id = this.nextId++;
-    const worker = this.workers[this.nextWorker++ % this.workers.length]!;
-    return new Promise((resolve) => {
-      this.pending.set(id, { resolve });
-      const req: ReadRequest = { id, dbPath, sql, params, delayMs };
+    const slot = this.nextSlot++ % this.size;
+    const worker = this.workers[slot]!;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (r: ReadResponse) => void, reject, slot });
+      options.signal?.addEventListener(
+        "abort",
+        () => {
+          if (this.pending.delete(id)) reject(new QueryAborted());
+        },
+        { once: true },
+      );
+      const req: ReadRequest = { id, dbPath, sql, params, delayMs: options.delayMs };
       worker.postMessage(req);
     });
   }
 
   async close(): Promise<void> {
-    await Promise.all(this.workers.map((w) => w.terminate()));
+    this.closed = true;
+    await Promise.all(this.workers.map((w) => w?.terminate()));
   }
 }
 
-// One pool per server process. Stored on globalThis because Next.js may load separate
-// module instances per route (spec 3.2); the pool holds no state that must be shared.
+// One pool per server process, on globalThis because Next.js may load separate module
+// instances per route (spec 3.2).
 const g = globalThis as unknown as { __lmvReadPool?: ReadPool };
 export function getReadPool(): ReadPool {
   g.__lmvReadPool ??= new ReadPool();

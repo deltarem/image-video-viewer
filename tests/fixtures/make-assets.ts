@@ -25,7 +25,7 @@ export async function makeAssets(): Promise<void> {
   }
 }
 
-if (isMain(import.meta.url)) {
+if (isMain("make-assets")) {
   makeAssets().catch((err) => {
     console.error(err);
     process.exit(1);

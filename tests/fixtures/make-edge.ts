@@ -351,7 +351,7 @@ export async function readEdgeManifest(base: string): Promise<EdgeManifest> {
   return JSON.parse(await readFile(path.join(base, MANIFEST), "utf8")) as EdgeManifest;
 }
 
-if (isMain(import.meta.url)) {
+if (isMain("make-edge")) {
   const args = parseArgs(process.argv.slice(2));
   const base = path.resolve(
     typeof args.out === "string" ? args.out : path.join(DEFAULT_OUT, "edge"),

@@ -1,0 +1,100 @@
+.loading,
+.fatal {
+  min-height: 100%;
+}
+
+.fatal {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Toolbar on --raised; panels below are told apart by tone, not lines (brand 4.5). */
+.toolbar {
+  flex: none;
+  min-height: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 12px;
+  background: var(--raised);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .toolbar > :last-child {
+    flex-basis: 100%;
+  }
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+}
+
+.treePanel {
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.splitter {
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+  outline: none;
+}
+
+.splitter:hover,
+.splitter:focus-visible,
+.splitter[data-dragging] {
+  background: var(--control-border);
+}
+
+.gridPanel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.empty {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.emptyIcon {
+  width: 32px;
+  height: 32px;
+  color: var(--text-muted);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.emptyText {
+  margin: 0;
+  color: var(--text-2);
+}

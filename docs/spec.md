@@ -71,7 +71,7 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 | Worker process | Directory scanning, metadata inserts, thumbnail generation, video probing, rank building, purging retired rows |
 | SQLite catalogue | Shared state between server and worker. WAL mode, short transactions, `busy_timeout` 2000 ms |
 | Thumbnail cache | WebP files plus a small persistent index database, outside the archive |
-| Launcher | `scripts/start.ps1`: purges the catalogue, checks tools, starts worker and server, opens the browser, stops both on exit |
+| Launcher | `scripts/launcher.mjs` (Node), started by `npm start` or the thin `scripts/start.ps1` wrapper: purges the catalogue, checks tools, starts worker and server, opens the browser, stops both on Ctrl+C or a `stop` line on stdin. Node handles child processes and signals more reliably than PowerShell, and a cmdlet-free wrapper avoids pwsh's slow first cmdlet call (spike S1). |
 
 ### 3.1 Server and worker coordination **[Decision]**
 
@@ -95,13 +95,14 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 | --- | --- |
 | `src/app/page.tsx` | Dashboard shell and client entry point |
 | `src/app/api/` | Route handlers (section 8) |
-| `src/features/browser/` | `MediaDashboard`, `RootPicker`, `FolderTree`, `Breadcrumbs`, `MediaGrid`, `MediaCard`, `ScanStatus` |
+| `src/features/browser/` | `App`, `MediaDashboard`, `Welcome` with `usePickRoot`, `FolderTree`, `Breadcrumbs`, `ScanStatus`, `MediaGrid`, `MediaCard` |
+| `src/features/ui/` | Shared controls: buttons, switch, banner, spinner (brand 9) |
 | `src/features/viewer/` | `MediaCarouselDialog`, `useCarousel`, `ImageViewer`, `VideoPlayer` |
-| `src/server/` | Session and CSRF, host checks, path validation (`isSupportedLocation`), repositories, read pool, range handling, signature sniffing |
+| `src/server/` | Session and CSRF (`http/guard.ts`), host checks, path validation (`paths.ts`, `roots/validate.ts` with `isSupportedLocation`), catalogue queries (`catalogue/`), schema (`db/schema.ts`), folder picker (`picker/`), read pool, range handling, signature sniffing |
 | `src/shared/fileAttributes.ts` | `isOnlineOnly(path)` wrapper over `GetFileAttributesW`, mockable in tests |
 | `src/worker/` | Scanner, job queue, thumbnail generators, rank builder, cancellation, purge |
 | `src/shared/` | API types, zod schemas, natural sort key function, error codes |
-| `scripts/` | `start.ps1`, `pick-folder.ps1` |
+| `scripts/` | `launcher.mjs`, `start.ps1`, `pick-folder.ps1`, `build-node.mjs` |
 | `tests/` | Unit, component, Playwright and performance suites; fixture generators |
 
 ---
@@ -123,7 +124,7 @@ The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the cho
 
 ### 4.2 Catalogue schema
 
-IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `j_`), 16 base64url characters after the prefix.
+IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `s_`), 16 base64url characters after the prefix. **[Decision, phase 1]** `jobs` and `skipped` rows use integer ids instead: they are never sent to the client, and an integer key gives the queue its insertion order. The schema lives in `src/server/db/schema.ts` so it bundles into the server, worker and read pool.
 
 **sessions**
 
@@ -132,7 +133,6 @@ IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `j_`), 16 b
 | id | PK, value of the session cookie |
 | csrfToken | 32 random bytes, base64url |
 | activeRootId | Nullable |
-| pickerOpen | 0/1, global lock is in `service_state` |
 | lastFailedPick | Nullable server-side path for "Retry" (never sent to the client) |
 | viewerLeaseUntilMs | Carousel-open lease (section 10.2) |
 | createdAtMs | |
@@ -371,7 +371,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 
 | Method and route | Result |
 | --- | --- |
-| `GET /api/session` *added* | Creates the session if missing (sets cookie). 200 `{ csrfToken, activeRoot: { rootId, generation, displayName } \| null, tools: { ffmpeg, ffprobe }, thumbnailCacheBytes }` |
+| `GET /api/session` *added* | Creates the session if missing (sets cookie). 200 `{ csrfToken, activeRoot: { rootId, generation, displayName, rootFolderId } \| null, tools: { ffmpeg, ffprobe }, thumbnailCacheBytes }`. `rootFolderId` lets a reloaded page show the tree without another request. |
 | `POST /api/roots/pick` | Body `{ startAt?: "lastFailed" }`. 201 `{ rootId, rootFolderId, generation, displayName }`, 204 on cancel, 409 `picker_busy`, 422 validation codes (5.3), 500 `picker_unavailable` |
 | `POST /api/roots/{rootId}/refresh` | Body `{ selectedFolderId? }`. 202 `{ generation, rootFolderId }` |
 | `GET /api/roots/{rootId}/status` | See 8.3 |
