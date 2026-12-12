@@ -612,12 +612,13 @@ On slide change and on close:
 | Situation | Message (navigation stays available) |
 | --- | --- |
 | Video `error` event or `MEDIA_ERR_SRC_NOT_SUPPORTED` | "This browser cannot play this video" |
+| `loadedmetadata` fires with `videoWidth === 0` (audio decodes, video does not: MPEG-4 Part 2, ProRes in spike S4; no `error` event fires) | Same message. Pause the element so the audio track does not play over a black frame. |
 | Content 404 `file_unavailable` | "This file is unavailable. It may have been moved or the drive disconnected." with **Refresh** and **Change root** |
 | Image decode error | "This image couldn't be displayed" |
 | Thumbnail failed | Loading indicator while the original loads, then the original |
 | Online-only file (422 `online_only`) | "This file is stored online only. Make it available offline in OneDrive to view it." No request for the original is made. |
 
-A MOV file with a valid thumbnail is not assumed to be playable. Only the `<video>` element's behaviour decides.
+A MOV file with a valid thumbnail is not assumed to be playable. Only the `<video>` element's behaviour decides. Do not use `canPlayType()` to filter: it returns an empty string for `video/quicktime` in Edge and Chrome, yet H.264 and HEVC MOV files play (spike S4).
 
 ### 10.9 Closing
 
@@ -699,16 +700,17 @@ The client never sends a filesystem path.
 
 | Request | Response |
 | --- | --- |
-| No `Range` | 200, full body, `Content-Length`, `Accept-Ranges: bytes` |
-| One valid range (`bytes=a-b`, `bytes=a-`, `bytes=-n`) | 206, `Content-Range: bytes a-b/size`, `Content-Length` |
+| No `Range` | 200, full body, `Accept-Ranges: bytes` |
+| One valid range (`bytes=a-b`, `bytes=a-`, `bytes=-n`) | 206, `Content-Range: bytes a-b/size` |
 | Unsatisfiable range | 416, `Content-Range: bytes */size`, no body |
 | Several ranges | Ignore `Range`, respond 200 with the full body |
 | Malformed `Range` | Ignore, respond 200 |
 | `HEAD` | Same headers as `GET`, no body |
 
-- **Open item (spike S3):** Next.js 16.5 removes `Content-Length` from every Route Handler response (`next/dist/server/send-response.js`) and sends chunked encoding, so the `Content-Length` values above cannot be delivered and HEAD cannot report the size. `Content-Range` is unaffected. If browser seeking in Edge and Chrome works without `Content-Length`, this section will be amended to drop it. If not, `/api/media/*` moves to a small custom Node server in front of Next.js.
+- **No `Content-Length` [Decision, spike S3]:** Next.js 16.5 removes `Content-Length` from every Route Handler response (`next/dist/server/send-response.js`) and uses chunked encoding. Seeking still works in Edge and Chrome: 80 of 80 seeks in a 2 GB MP4 with the index at the end of the file, median about 330 ms, because the players take the size from `Content-Range`. Media stays in Route Handlers. The client never relies on `Content-Length` or HEAD for file sizes; sizes come from the catalogue.
 - Stream from the opened handle with `fs.createReadStream({ fd, start, end })`.
 - Close the handle when the response finishes or the client disconnects (`request.signal` abort).
+- **Check `request.signal.aborted` after the last `await` and before attaching the abort listener.** A browser cancels many range requests while seeking, often while the route is still in `open()` or `stat()`. The abort event has then already fired, a listener alone never runs, and the file handle leaks (spike S3: 9 of 9 leaks had this cause, 34 such requests in 505 after the fix). Destroy the stream at once if the signal is already aborted.
 - `Content-Type` is the verified MIME. `Cache-Control: private, no-store`. `X-Content-Type-Options: nosniff`.
 
 ---
@@ -799,8 +801,8 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E7 | Scan finishes while carousel is open: order stays fixed until close, then grid reorders and the last viewed item stays in view | Intend, tech |
 | E8 | Refresh restores selected folder; refresh after deleting that folder selects root with notice | Intend |
 | E9 | File deleted after scan: carousel shows unavailable message; drive removed: banner with Refresh and Change root | Intend |
-| E10 | Unplayable video (for example HEVC in MOV without system codec): message shown, navigation works | Intend |
-| E11 | Range requests from the browser: seeking issues 206 responses; `HEAD` works | tech step 3 |
+| E10 | Unplayable video: MPEG-4 Part 2 MP4 and ProRes MOV (audio decodes, video does not) and a non-video `.mp4`: message shown, no audio plays, navigation works. HEVC plays on the development PC but depends on hardware, so it is not used here. | Intend, spike S4 |
+| E11 | Range requests from the browser: seeking issues 206 responses; every file handle is closed after the browser closes, including requests cancelled before streaming starts | tech step 3, spike S3 |
 | E12 | Security: wrong Host rejected; POST without CSRF token rejected; cross-origin page cannot load a thumbnail | tech |
 | E13 | Escape in video fullscreen exits fullscreen only; second Escape closes the dialog | Intend |
 | E14 | Screen reader announcements present in the live region on open and each slide change | Intend |

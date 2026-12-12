@@ -77,17 +77,34 @@ async function serve(request: Request, ctx: Ctx, headOnly: boolean): Promise<Res
     autoClose: true,
     highWaterMark: 256 * 1024,
   });
+  const id = stats.nextId++;
+  const state = { preAborted: request.signal.aborted, abortFired: false };
+  stats.live.set(id, state);
+  if (state.preAborted) stats.preAborted++;
   let closed = false;
   stream.once("close", () => {
     if (!closed) {
       closed = true;
       stats.closed++;
+      stats.live.delete(id);
     }
   });
-  request.signal.addEventListener("abort", () => {
-    stats.aborts++;
+  // A client that disconnects while we await open()/stat() has already fired "abort" by now,
+  // so a listener alone would never run and the handle would leak (spike S3: 9 of 9 leaks).
+  // This check and the listener run synchronously after the last await, so nothing slips between.
+  if (request.signal.aborted) {
     stream.destroy();
-  });
+  } else {
+    request.signal.addEventListener(
+      "abort",
+      () => {
+        state.abortFired = true;
+        stats.aborts++;
+        stream.destroy();
+      },
+      { once: true },
+    );
+  }
   return new Response(Readable.toWeb(stream) as ReadableStream, { status, headers });
 }
 

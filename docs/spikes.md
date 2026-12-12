@@ -6,9 +6,9 @@ Results of the six spikes in [plan.md](./plan.md) section 4.2, run on 2026-12-12
 | --- | --- | --- |
 | S1 Folder picker | Pass, with a manual check left | 5.2 updated |
 | S2 Native modules and threads in Next.js | Pass | 3.2 updated |
-| S3 Range streaming | HTTP checks pass; Content-Length cannot be sent; browser seeking not yet tested | 12.2 open item |
-| S4 Playback support | Blocked (needs FFmpeg) | none yet |
-| S5 Scan throughput | Pass on SSD; USB drive not tested | 6.7 updated |
+| S3 Range streaming | Pass after fixing a handle leak; seeking works without Content-Length | 12.2 decided and updated |
+| S4 Playback support | Pass; two silent failure modes found | 10.8 updated |
+| S5 Scan throughput | Pass on SSD (synthetic and real 30,000-file archive); USB drive not tested | 6.7 updated |
 | S6 Online-only detection | Pass, with a manual check left | none (confirms 6.7) |
 
 ---
@@ -78,11 +78,45 @@ The first cmdlet call makes pwsh search every folder on `PSModulePath`. On this 
 - 206 responses still carry `Content-Range` with the total size, which is what browser media players use for seeking.
 - HEAD responses cannot report the file size.
 
-**Next step:** the browser seeking test (needs a real video, so FFmpeg). If seeking works in Edge and Chrome, accept the limitation and amend spec 12.2. If not, serve `/api/media/*` from a small custom Node server in front of Next.js.
+### Browser seeking
+
+**Harness:** `spikes/s3-browser.ts`; media from `spikes/make-spike-media.ts`. The test file is a 1.99 GB, 7-minute 1080p H.264 MP4 encoded without `+faststart`, so its index (moov atom) is at the end and the player must range-request the end of the file first. FFmpeg 9.1 (winget `Gyan.FFmpeg`). A 50 GB fixture build was running at the same time, so timings are upper bounds.
+
+| | Edge | Chrome |
+| --- | --- | --- |
+| Seeks completed (2 rounds × 20) | 40 of 40 | 40 of 40 |
+| Seek to frame ready, median / max | 321–324 ms / 1.8 s | 340–363 ms / 1.6 s |
+| Playback advances after seeking | yes (1.46 s in 1.5 s) | yes |
+| Response statuses | all 206 | all 206 |
+
+**Decision:** seeking works without `Content-Length`, so media stays in Route Handlers and spec 12.2 drops the `Content-Length` requirement.
+
+**Finding: file handle leak on early aborts.** The first browser runs left 7 to 18 file handles open after the browser closed, while the HTTP harness (which aborts after reading) left none. Instrumented each stream: all 9 leaked streams in one run had a request signal that was *already aborted* when the abort listener was attached. The browser cancels range requests constantly while seeking, often while the route is still awaiting `open()` or `stat()`. By the time the listener is added, the event has fired and never fires again. Fix in `src/app/api/spike/s3/media/[name]/route.ts`: check `request.signal.aborted` synchronously after the last `await` and destroy the stream at once. After the fix: 505 handles opened, 505 closed, 34 of them from requests aborted before streaming. Spec 12.2 now requires this check.
+
+**Finding: tsx and `page.evaluate`.** `tsx` compiles harness code with esbuild, which wraps named inner functions in `__name()`; Playwright ships that code to the page, where `__name` is undefined. The harnesses define a no-op `__name` with `page.addInitScript`.
 
 ## S4 Playback support
 
-Blocked: generating the H.264, HEVC, VP9 and AV1 test clips needs FFmpeg. Note for when it runs: Playwright's bundled Chromium has no H.264, so the tests use the installed Edge and Chrome through Playwright channels.
+**Harness:** `spikes/s4-playback.ts`, headed Edge and Chrome through Playwright channels (the bundled Chromium has no H.264, and headless runs may lack hardware decoders). 3-second 720p clips from FFmpeg 9.1. "plays" means `canplay` fired, `videoWidth > 0` and `currentTime` advanced past 0.3 s within 1.2 s.
+
+| Clip | Edge | Chrome | `canPlayType` |
+| --- | --- | --- | --- |
+| H.264 + AAC, MP4 | plays | plays | maybe |
+| H.264 + AAC, MOV | plays | plays | **empty** |
+| H.264 High 10-bit, MP4 | plays | plays | maybe |
+| HEVC (hvc1) + AAC, MOV (iPhone style) | plays | plays | **empty** |
+| HEVC (hvc1) + AAC, MP4 | plays | plays | maybe |
+| VP9 + Opus, WebM | plays | plays | maybe |
+| AV1 + Opus, WebM | plays | plays | maybe |
+| AV1 + AAC, MP4 | plays | plays | maybe |
+| MPEG-4 Part 2 + MP3, MP4 (older cameras) | **audio only** | **audio only** | maybe |
+| ProRes + PCM, MOV (editing exports) | **audio only** | **audio only** | empty |
+
+**Findings:**
+
+- `canPlayType('video/quicktime')` returns an empty string in both browsers, yet H.264 and HEVC MOV files play. Filtering on `canPlayType` would wrongly reject most phone videos. Spec 10.8 now says not to use it.
+- MPEG-4 Part 2 and ProRes fail silently: no `error` event, `canplay` fires, `videoWidth` is 0 and the audio track plays. Spec 10.8 now treats `videoWidth === 0` after `loadedmetadata` as "cannot play" and pauses the element.
+- HEVC plays here because this PC has hardware HEVC decoding. On PCs without it, HEVC MOV files would fail; that case is covered by the existing error handling and is not used in test E10.
 
 ## S5 Scan throughput
 
@@ -98,7 +132,17 @@ The first batch lands well inside the 300 ms limit in every mode.
 
 **Finding:** `GetFileAttributesW` costs about 100 µs per call, not "microseconds". Called synchronously, it blocks the event loop and runs one file at a time while `fs.stat` runs on the thread pool. koffi's `.async()` call overlaps with `stat` and adds only about 0.5 s per 30,000 files. The scanner must use `getFileAttributesAsync`.
 
-**Not tested:** USB drive (none attached), the real 30,000-file archive (needs FFmpeg), cold cache.
+**Real archive.** Rerun on the generated 30,000-file nested archive (`C:\aiwork\lmv-fixtures\large-30000-nested`: 24,000 12 MP JPEGs and 6,000 1080p MP4s, 887 folders, 54.9 GB), two rounds:
+
+| Online-only check | First batch committed | Full walk | Files per second |
+| --- | --- | --- | --- |
+| None | 15 to 29 ms | 2.1 to 2.7 s | 10,900 to 14,600 |
+| koffi synchronous call | 45 to 80 ms | 6.9 to 7.4 s | 4,100 to 4,400 |
+| koffi async call | 20 to 27 ms | **3.6 s** | 8,300 |
+
+Same pattern as the synthetic tree, about 1 s slower overall. The async check stays the right choice.
+
+**Not tested:** USB drive (none attached), cold cache.
 
 ## S6 Online-only detection
 

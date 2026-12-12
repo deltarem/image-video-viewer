@@ -26,7 +26,7 @@ Generated archives go to `..\lmv-fixtures` (override with `LMV_FIXTURES_DIR`), o
 - `npx tsx tests/fixtures/make-assets.ts` creates the small committed sample videos (needs FFmpeg).
 - `npm run fixtures:basic` builds the four-file example from the spec.
 - `npm run fixtures:edge` builds edge cases, including a folder you cannot open. Remove it with `npm run fixtures:edge -- --remove`, not by deleting it by hand.
-- `npm run fixtures:large -- --count 30000 --layout nested` builds a large archive (about 50 GB for 30,000 files).
+- `npm run fixtures:large -- --count 30000 --layout nested` builds a large archive (about 55 GB for 30,000 files).
 
 ## Docs
 

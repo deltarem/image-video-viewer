@@ -8,5 +8,15 @@ export async function GET(): Promise<Response> {
   const blocked = spikeGuard();
   if (blocked) return blocked;
   const s = handleStats();
-  return Response.json({ ...s, open: s.opened - s.closed });
+  const live = [...s.live.values()];
+  return Response.json({
+    opened: s.opened,
+    closed: s.closed,
+    aborts: s.aborts,
+    preAborted: s.preAborted,
+    open: s.opened - s.closed,
+    liveStreams: live.length,
+    livePreAborted: live.filter((l) => l.preAborted).length,
+    liveAbortFired: live.filter((l) => l.abortFired).length,
+  });
 }

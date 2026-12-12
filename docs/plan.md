@@ -70,9 +70,9 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
   Done when: the dialog appears in front of Edge and Chrome, a path with non-ASCII characters returns intact, cancel returns cleanly, and a mapped network drive reports `Network`.
 - [x] **S2 Native modules and threads in Next.js.** A Route Handler that reads SQLite through better-sqlite3 inside a `worker_threads` worker loaded from `dist/read-pool.js` by absolute path, calls `koffi` `GetFileAttributesW`, and runs Sharp. Test in `next dev` and `next start`.
   Done when: all three work in a production build, and two route modules share state through SQLite (no module singletons).
-- [ ] **S3 Range streaming.** A Route Handler that streams a 2 GB MP4 from an open file handle with 200, 206, 416 and HEAD responses and closes the handle when the request aborts.
+- [x] **S3 Range streaming.** A Route Handler that streams a 2 GB MP4 from an open file handle with 200, 206, 416 and HEAD responses and closes the handle when the request aborts.
   Done when: seeking in a `<video>` element works in Edge and Chrome, and handle counts return to zero after seeking and closing (check with Resource Monitor or Process Explorer).
-- [ ] **S4 Playback support.** Play H.264 MP4, H.264 MOV (served as `video/quicktime`), HEVC MOV, VP9 WebM and AV1 MP4 in current Edge and Chrome.
+- [x] **S4 Playback support.** Play H.264 MP4, H.264 MOV (served as `video/quicktime`), HEVC MOV, VP9 WebM and AV1 MP4 in current Edge and Chrome.
   Done when: a support table is recorded in `docs/spikes.md`, and spec 10.8 still covers every failure case found.
 - [ ] **S5 Scan throughput.** `opendir` + `stat({ bigint: true })` + `GetFileAttributesW` over 30,000 files on a local SSD and a USB drive, with batched SQLite inserts in WAL mode.
   Done when: the time from start to the first committed batch is under 300 ms and the full walk is recorded for both drives. If the first batch is slower, revise spec 6.1 before phase 1.
@@ -81,12 +81,12 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ### 4.3 Test fixtures
 
-- [ ] **T0.6 Small fixture generator.** `tests/fixtures/make-basic.ts` builds the four-file example from spec 9.4 into a temp folder using Sharp (JPEG) and FFmpeg (`testsrc` MOV).
+- [x] **T0.6 Small fixture generator.** `tests/fixtures/make-basic.ts` builds the four-file example from spec 9.4 into a temp folder using Sharp (JPEG) and FFmpeg (`testsrc` MOV).
   Done when: Vitest and Playwright setup can create and remove it per test run.
-- [ ] **T0.7 Edge-case fixture generator.** `tests/fixtures/make-edge.ts`: empty folders, duplicate names in different folders, mixed-case extensions, `2.jpg`/`10.jpg`/`001.jpg`, non-ASCII names, a path over 260 characters, a folder denied by `icacls`, a junction pointing outside the root (`mklink /J`), a symlinked file, a broken JPEG, a PNG named `.jpg`, a text file named `.mp4`, a long video (10 minutes), an HEVC MOV, single-item folders, and 250 images in one folder for the 100/101 boundary.
+- [x] **T0.7 Edge-case fixture generator.** `tests/fixtures/make-edge.ts`: empty folders, duplicate names in different folders, mixed-case extensions, `2.jpg`/`10.jpg`/`001.jpg`, non-ASCII names, a path over 260 characters, a folder denied by `icacls`, a junction pointing outside the root (`mklink /J`), a symlinked file, a broken JPEG, a PNG named `.jpg`, a text file named `.mp4`, a long video (10 minutes), an HEVC MOV, single-item folders, and 250 images in one folder for the 100/101 boundary.
   Done when: it runs without admin rights (except where documented) and cleans up its ACL changes.
-- [ ] **T0.8 Large archive generator.** `tests/fixtures/make-large.ts --count 10001|30000 --layout flat|nested --out <dir>`. About 80% 12 MP JPEGs and 20% 1080p H.264 MP4. Generate 500 unique images and 100 unique clips (3 s each), then make real copies (not hard links, so each file has its own identity). Optional `--stress` adds 4K clips and MOV files.
-  Done when: the 30,000 nested set builds in under an hour. The README notes the disk space needed: about 50 GB for the 30,000 set with grained images (1.8 MB each), about 17 GB for 10,001. `--smooth` images (0.5 MB) cut that by about 70% but are less realistic to decode.
+- [x] **T0.8 Large archive generator.** `tests/fixtures/make-large.ts --count 10001|30000 --layout flat|nested --out <dir>`. About 80% 12 MP JPEGs and 20% 1080p H.264 MP4. Generate 500 unique images and 100 unique clips (3 s each), then make real copies (not hard links, so each file has its own identity). Optional `--stress` adds 4K clips and MOV files.
+  Done when: the 30,000 nested set builds in under an hour. The README notes the disk space needed: 54.9 GB measured for the 30,000 set with grained images (1.8 MB each), about 17 GB for 10,001. `--smooth` images (0.5 MB) cut that by about 70% but are less realistic to decode.
 
 **Phase 0 exit:** CI green, all six spikes recorded, fixtures build.
 
@@ -206,7 +206,7 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 - [ ] **T3.1 Range parser.** Spec 12.2 rules and test U2.
   Done when: U2 passes.
-- [ ] **T3.2 `GET`/`HEAD /api/media/{id}/content`.** Built on S3: path safety, signature MIME, 200/206/416, handle closed on abort, `online_only`.
+- [ ] **T3.2 `GET`/`HEAD /api/media/{id}/content`.** Built on S3: path safety, signature MIME, 200/206/416, handle closed on abort including requests aborted before the stream exists (spec 12.2), `online_only`. Reuse `spikes/s3-browser.ts` as the handle-leak check.
   Spec 12. Done when: E11 passes and handle counts return to zero after 1,000 seeks.
 
 ### 7.2 Carousel
@@ -217,7 +217,7 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
   Spec 10.1 to 10.3, 10.8. Brand 8.4. Done when: E14 passes.
 - [ ] **T3.5 ImageViewer.** Fit without upscaling, scaled thumbnail then original after `decode()`, zoom buttons, wheel zoom around the pointer, drag pan, keys `+ - 0`, reset per slide, arrow keys pan while zoomed.
   Spec 10.3, 10.4. Done when: C6 passes for images.
-- [ ] **T3.6 VideoPlayer.** Native controls, thumbnail poster, `preload="metadata"`, no autoplay, error message, release on change and close, one element at a time.
+- [ ] **T3.6 VideoPlayer.** Native controls, thumbnail poster, `preload="metadata"`, no autoplay, error message (including `videoWidth === 0` after metadata, spec 10.8), release on change and close, one element at a time.
   Spec 10.3, 10.7, 10.8. Done when: C6 passes for video and E10 passes.
 - [ ] **T3.7 Close behaviour.** Return to the last viewed item, exact offset when unchanged, apply deferred reorder, focus after mount.
   Spec 10.9. Done when: E6, E7 and E15 pass.
