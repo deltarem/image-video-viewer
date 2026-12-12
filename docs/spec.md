@@ -1,0 +1,860 @@
+# Local Media Viewer | Specification
+
+This document turns the product intent in [Intend.md](./Intend.md) and the technical design in [tech.md](./tech.md) into one buildable specification. Where the two documents leave a detail open, this spec makes a decision and marks it **[Decision]**. Decisions on the questions raised during review are summarised in [Resolved questions](#17-resolved-questions).
+
+Requirement keywords: **MUST** is required for the first release, **SHOULD** is expected unless there is a recorded reason not to, **MAY** is optional.
+
+---
+
+## 1. Scope
+
+### 1.1 In scope (first release)
+
+- One person, one Windows 11 PC, browser and app on the same machine.
+- Choose a root folder, scan it and its subfolders, browse a folder tree and a thumbnail grid, and view items in a modal carousel.
+- Formats: JPEG, PNG, WebP, GIF images; MP4, WebM, MOV videos.
+- Collections of 30,000+ items with interactive use while scanning.
+- Originals are read-only. Everything works offline.
+- OneDrive (and other cloud) online-only files are listed but never downloaded (section 6.7).
+
+### 1.2 Out of scope
+
+Editing, renaming, moving, deleting, cloud sync, remote access, video transcoding, filesystem watching (use **Refresh**), other operating systems (kept possible through the `FolderPicker` interface), formats beyond those listed (HEIC, RAW, AVI, MKV and so on).
+
+### 1.3 Target environment
+
+| Item | Value |
+| --- | --- |
+| OS | Windows 11, signed-in interactive user |
+| Browser **[Decision]** | Current stable Microsoft Edge and Google Chrome. Firefox is best-effort and not part of release checks. |
+| Runtime | Node.js active LTS at build time, pinned in `package.json` `engines` and the lockfile |
+| External tools | FFmpeg and FFprobe, located through `FFMPEG_PATH` / `FFPROBE_PATH` or `PATH`. Optional: the app degrades without them (see 10.4). |
+| Network | None required. No CDN fonts, analytics or telemetry. Set `NEXT_TELEMETRY_DISABLED=1` in the launcher. |
+
+---
+
+## 2. Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Root | The folder the user picked. Everything shown is inside it. |
+| Generation | One scan of a root. Refresh creates a new generation. Rows from older generations are never returned. |
+| Selection | The tuple (rootId, generation, folderId, recursive, order) that defines what the grid and carousel show. |
+| Recursive | The **Include subfolders** setting. On: the folder and all descendants. Off: direct files only. |
+| Discovery order | Order in which the scanner found items (`seq`). Used while a scan runs. |
+| Natural order | Final order after a scan: relative folder path, then filename, using natural comparison (section 6.3). |
+| Position | One-based index of an item within the current selection and order. |
+| Opener | The grid card that opened the carousel. |
+| Last viewed item | The item showing in the carousel when it closes. Focus returns to its card. |
+| Online-only file | A cloud placeholder (for example OneDrive "files on demand") whose contents are not on the disk. Reading it would start a download. |
+
+---
+
+## 3. Architecture
+
+```
+Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node runtime)
+                                              |  read/write          \
+                                              v                        > PowerShell folder picker (spawned per request)
+                                         SQLite catalogue (WAL)
+                                              ^
+                                              |  read/write
+                                         Worker process (scanner, thumbnail jobs, rank builder)
+                                              |
+                                         Sharp / FFmpeg / FFprobe
+```
+
+| Component | Responsibility |
+| --- | --- |
+| Next.js app (App Router, React, TypeScript, CSS Modules) | Dashboard UI, local API, session and CSRF checks, folder picker launch, catalogue reads, byte streaming |
+| Read pool | 2 `worker_threads` inside the Next.js server holding read-only better-sqlite3 connections, so recursive and count queries never block the HTTP event loop |
+| Worker process | Directory scanning, metadata inserts, thumbnail generation, video probing, rank building, purging retired rows |
+| SQLite catalogue | Shared state between server and worker. WAL mode, short transactions, `busy_timeout` 2000 ms |
+| Thumbnail cache | WebP files plus a small persistent index database, outside the archive |
+| Launcher | `scripts/start.ps1`: purges the catalogue, checks tools, starts worker and server, opens the browser, stops both on exit |
+
+### 3.1 Server and worker coordination **[Decision]**
+
+- The server and worker communicate only through SQLite. No sockets or pipes.
+- The server writes `roots`, `jobs` and lease rows. The worker polls `jobs` every 100 ms when idle and immediately after finishing a job.
+- The worker writes a heartbeat to `service_state` every 2 s. If the heartbeat is older than 10 s, the status endpoint reports `workerAvailable: false` and the UI shows "Indexing service stopped. Restart the app."
+- The launcher restarts a crashed worker up to 3 times. On start, the worker treats any root with `status = scanning` as interrupted and starts a new generation for it (same as Refresh).
+
+### 3.2 Packaging
+
+- Mark `better-sqlite3`, `sharp` and `koffi` as server external packages in `next.config`. `koffi` calls `GetFileAttributesW` for the online-only check (6.7) from both the worker and the server.
+- Route Handlers that touch the filesystem or SQLite declare `export const runtime = 'nodejs'` and `export const dynamic = 'force-dynamic'`.
+- The worker is bundled separately (for example with esbuild) to `dist/worker.js`.
+- Do not hold shared state in module-level variables inside Route Handlers. Next.js can load separate module instances per route. Session, picker lock and active-root state live in SQLite.
+- Create read-pool threads with `process.getBuiltinModule("node:worker_threads").Worker`. A statically imported `Worker` makes Turbopack treat the entry as a bundling target and fail the build (spike S2).
+- Mark runtime paths passed to `spawn()` or `fs` with `/*turbopackIgnore: true*/` so Turbopack does not trace the whole project (spike S2).
+
+### 3.3 Source layout
+
+| Path | Contents |
+| --- | --- |
+| `src/app/page.tsx` | Dashboard shell and client entry point |
+| `src/app/api/` | Route handlers (section 8) |
+| `src/features/browser/` | `MediaDashboard`, `RootPicker`, `FolderTree`, `Breadcrumbs`, `MediaGrid`, `MediaCard`, `ScanStatus` |
+| `src/features/viewer/` | `MediaCarouselDialog`, `useCarousel`, `ImageViewer`, `VideoPlayer` |
+| `src/server/` | Session and CSRF, host checks, path validation (`isSupportedLocation`), repositories, read pool, range handling, signature sniffing |
+| `src/shared/fileAttributes.ts` | `isOnlineOnly(path)` wrapper over `GetFileAttributesW`, mockable in tests |
+| `src/worker/` | Scanner, job queue, thumbnail generators, rank builder, cancellation, purge |
+| `src/shared/` | API types, zod schemas, natural sort key function, error codes |
+| `scripts/` | `start.ps1`, `pick-folder.ps1` |
+| `tests/` | Unit, component, Playwright and performance suites; fixture generators |
+
+---
+
+## 4. Data storage
+
+### 4.1 Locations
+
+All under `%LOCALAPPDATA%\LocalMediaViewer\`:
+
+| Path | Lifetime |
+| --- | --- |
+| `catalogue.db` (+ `-wal`, `-shm`) | Per app session. Deleted by the launcher at start and on clean exit. |
+| `thumbs\<aa>\<bb>\<hash>.webp` | Persistent until LRU eviction or **Clear thumbnail cache** |
+| `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, lastAccessMs) |
+| `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. Never contains absolute paths. |
+
+The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the chosen root.
+
+### 4.2 Catalogue schema
+
+IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `j_`), 16 base64url characters after the prefix.
+
+**sessions**
+
+| Column | Notes |
+| --- | --- |
+| id | PK, value of the session cookie |
+| csrfToken | 32 random bytes, base64url |
+| activeRootId | Nullable |
+| pickerOpen | 0/1, global lock is in `service_state` |
+| lastFailedPick | Nullable server-side path for "Retry" (never sent to the client) |
+| viewerLeaseUntilMs | Carousel-open lease (section 10.2) |
+| createdAtMs | |
+
+**roots**
+
+| Column | Notes |
+| --- | --- |
+| id | PK |
+| sessionId | FK |
+| canonicalPath | Absolute, from `fs.realpath.native` |
+| displayName | Last path segment, or drive label such as `D:\` |
+| activeGeneration | Integer, starts at 1 |
+| status | `scanning`, `complete`, `failed`, `cancelled` |
+| failureCode | Nullable, for example `root_unavailable` |
+| discoveredCount, skippedCount, onlineOnlyCount | Running totals for the active generation |
+| ranksReady | 0/1. Set in the same transaction that publishes ranks |
+| restorePath | Relative folder path to restore after Refresh, nullable |
+| restoreFolderId | Set by the scanner when `restorePath` is rediscovered |
+| scanStartedAtMs, scanCompletedAtMs | |
+
+**folders**
+
+| Column | Notes |
+| --- | --- |
+| id, rootId, generation, parentId | `parentId` null for the root folder |
+| name, relativePath | `relativePath` uses `/`, empty string for root |
+| nameKey, pathKey | Natural sort keys (6.3) |
+| depth | Root = 0 |
+| scanState | `pending`, `scanned`, `skipped` |
+| skipReason | Nullable, see 6.2 |
+| hasChildren | 0/1, updated as children are found |
+| directCount | Media directly in this folder |
+| subtreeStart, subtreeEnd | Global rank interval of the subtree, null until ranks are published or if the subtree is empty |
+| subtreeCount | Media in the subtree |
+
+Indexes: `(rootId, generation, parentId, nameKey)`, unique `(rootId, generation, relativePath)`.
+
+**media**
+
+| Column | Notes |
+| --- | --- |
+| id, rootId, generation, folderId | |
+| name, nameKey, ext | |
+| kind | `image` or `video` |
+| sizeBytes, mtimeMs | From `fs.stat` |
+| fileDev, fileIno | From `fs.stat({ bigint: true })`, stored as text. Used for identity checks. |
+| seq | Discovery sequence, monotonically increasing per generation |
+| globalRank | Dense rank across the root in natural order, null until published |
+| localRank | Dense rank within the folder, null until published |
+| durationMs | Nullable |
+| availability | `local` or `online_only` (6.7) |
+| thumbnailState | `pending`, `ready`, `failed`, `unavailable`. Online-only items stay `pending` with no job queued. |
+| thumbKey | Cache key hash once known |
+| detectedMime | Set after the first signature check |
+
+Indexes: `(rootId, generation, seq)`, `(rootId, generation, folderId, seq)`, `(rootId, generation, globalRank)`, `(rootId, generation, folderId, localRank)`, unique `(rootId, generation, folderId, name)`.
+
+**jobs**
+
+| Column | Notes |
+| --- | --- |
+| id, rootId, generation, mediaId | `mediaId` null for scan, rank and purge jobs |
+| type | `scan`, `thumbnail`, `rank`, `purge` |
+| priority | 0 = carousel active, 1 = carousel neighbour, 2 = visible card, 3 = speculative, 9 = purge |
+| state | `queued`, `running`, `done`, `failed`, `cancelled` |
+| attempts, lastErrorCode, notBeforeMs, updatedAtMs | |
+
+Index: `(state, priority, id)`; unique `(rootId, generation, mediaId, type)` where `mediaId` is not null.
+
+**skipped**: `id, rootId, generation, relativePath, entryKind (folder|file), reason`.
+
+**service_state**: key/value rows for `workerHeartbeatMs`, `pickerLock`, `ffmpegAvailable`, `ffprobeAvailable`.
+
+---
+
+## 5. Selecting a root
+
+### 5.1 First visit
+
+1. With no active root, the dashboard shows a centred panel: **Choose root folder**, with the text "Browse your photos and videos where they already are. The app scans the folder you pick and all its subfolders. Your files are never changed." (layout in [brand.md](./brand.md) 8.1)
+2. Pressing it calls `POST /api/roots/pick`. While the picker is open the button shows "Waiting for folder selection…" and is disabled.
+3. Cancel: the server returns 204. The view is unchanged.
+4. Success: the server returns 201. The UI shows the root in the tree, starts the grid in discovery order and polls status.
+5. The user can browse, open media or change root while the scan continues.
+
+### 5.2 Picker process
+
+- The server spawns `scripts/pick-folder.ps1` with `child_process.spawn`, `shell: false`, and a fixed argument array. No request data is ever placed in the arguments. The only optional argument is a server-held starting path (used for Retry).
+- **[Decision]** Executable: `pwsh.exe` if found (gives the modern Windows folder dialog), otherwise `powershell.exe`. Arguments: `-NoProfile -NonInteractive -ExecutionPolicy Bypass -STA -File <script> [-StartAt <path>]`.
+- Script behaviour:
+  - Calls no cmdlets (`Test-Path`, `New-Object`, `ConvertTo-Json` and so on). In pwsh 7 the first cmdlet call searches every module folder and took 4 to 5 s on the development PC; with .NET calls only, the dialog appears in 1.2 to 1.6 s (spike S1). Loads WinForms with `[Reflection.Assembly]::Load('System.Windows.Forms')`, falling back to `Add-Type` on Windows PowerShell 5.1.
+  - Sets `[Console]::OutputEncoding` to UTF-8 so non-ASCII paths survive.
+  - Uses `System.Windows.Forms.FolderBrowserDialog` with `ShowNewFolderButton = $false` and a description "Choose a folder to browse".
+  - Shows the dialog owned by a hidden `TopMost` form so it appears in front of the browser.
+  - Writes one JSON line to stdout: `{"status":"selected","path":"D:\\Photos","driveType":"Fixed"}` or `{"status":"cancelled"}`. `driveType` comes from `System.IO.DriveInfo`.
+- One picker at a time across the app. A second request returns 409 `picker_busy`.
+- If the picker has not returned after 10 minutes, the server kills it and treats the result as cancelled.
+- `FolderPicker` is a TypeScript interface (`pick(startAt?): Promise<PickResult>`). The Windows implementation is the only one shipped. Browser tests use a stub selected by the `MEDIA_VIEWER_PICKER=stub` environment variable.
+
+### 5.3 Validation and commit
+
+The server MUST check all of these before switching roots:
+
+| Check | Failure code |
+| --- | --- |
+| Path exists | `root_not_found` |
+| Resolves with `fs.realpath.native` to a directory | `root_not_directory` |
+| `isSupportedLocation`: not a UNC path (`\\server\share`) and `driveType` is not `Network`. Fixed, removable (USB, external) and `subst` drives are allowed. **[Decision]** | `root_not_local` |
+| `fs.opendir` succeeds and the first read succeeds | `root_unreadable` |
+| Not inside or equal to the app data directory | `root_is_app_data` |
+
+On success, in one transaction: create the root row (generation 1, `status = scanning`), insert the root folder row, enqueue a `scan` job, set `sessions.activeRootId`, mark the previous root's jobs `cancelled` and enqueue a `purge` job for the previous root. Then respond 201.
+
+On failure, respond 422 with the code, keep the previous root active and store the path in `sessions.lastFailedPick`. The UI shows the reason with **Retry** (reopens the picker starting at the failed folder via `{"startAt":"lastFailed"}`) and **Choose another folder**.
+
+Network locations are rejected in the first release because the performance targets assume local storage and network shares add disconnect and path-safety cases. All location rules live in `isSupportedLocation`, so adding network support later means relaxing that one function and adding a slow-drive test run.
+
+A successful root change clears the client's tree, grid, carousel and all cached queries for the old root.
+
+---
+
+## 6. Scanning
+
+### 6.1 Walk
+
+- Breadth-first, asynchronous, at most 4 directory reads in flight.
+- `fs.opendir` per folder, iterate `Dirent`s. For each file whose extension matches, call `fs.stat({ bigint: true })` for size, mtime, dev and ino.
+- Extensions, case-insensitive: `.jpg .jpeg .jpe .png .webp .gif .mp4 .m4v .webm .mov`. **[Decision]** `.jpe` and `.m4v` are included as common aliases of listed formats.
+- Skip entries where `Dirent.isSymbolicLink()` is true (Windows junctions report as links in Node). Record them in `skipped` with reason `link`.
+- **[Decision]** At a drive root, silently ignore `$RECYCLE.BIN` and `System Volume Information`. They are not reported as skipped.
+- Record every folder, including empty ones. Set `scanState = scanned` once its entries are read.
+- For each matching file, also call `isOnlineOnly` (6.7) and store `availability`.
+- Insert media in batches of up to 200 rows or every 100 ms, whichever comes first. Each batch is one short transaction that also updates `roots.discoveredCount` and the affected folders' `hasChildren` and `directCount`.
+- Before each directory read and each batch, check that the root and generation are still active. If not, stop without writing.
+- Do not read file contents during the walk. Duration probing and signature checks happen later so discovery is never blocked.
+
+### 6.2 Failures during the walk
+
+| Situation | Behaviour |
+| --- | --- |
+| Subfolder access denied | Insert the folder with `scanState = skipped`, `skipReason = access_denied`, add a `skipped` row, continue |
+| File stat fails | Add a `skipped` row (`entryKind = file`, reason `io_error`), continue |
+| Link or junction | Add a `skipped` row with reason `link`, continue |
+| Path too long or invalid name | Reason `invalid_path`, continue |
+| Root itself becomes unreadable (drive disconnected) | Stop. Set `status = failed`, `failureCode = root_unavailable` |
+
+### 6.3 Natural sort keys
+
+One shared function in `src/shared/naturalKey.ts`, used by the scanner and in tests:
+
+1. Normalise the name to NFC, then lower-case with `toLowerCase()` (locale-independent).
+2. Replace each run of ASCII digits with its value left-padded with zeros to 20 characters. Runs longer than 20 digits are kept as-is.
+3. `nameKey` is the result. `pathKey` joins the `nameKey` of each path segment with `\u0001`. The root folder's `pathKey` is the empty string.
+
+Comparison is plain binary string comparison, so SQLite can sort with its default collation. Ties are broken by the raw name (binary), then by ID.
+
+Because `\u0001` sorts below every printable character, a folder's direct files come first, followed by each child subtree in natural order. Every folder's subtree is therefore one contiguous rank range. Examples: `2.jpg` < `10.jpg`; `Trips` < `Trips/Beach` < `Trips2`.
+
+### 6.4 Completion and ranks
+
+When the walk ends:
+
+1. Set the folder tree final, then enqueue a `rank` job at priority 0.
+2. The rank job reads media ordered by `(pathKey of folder, nameKey, name, id)` and assigns `globalRank` 1..N and `localRank` per folder. It computes `subtreeStart`, `subtreeEnd`, `subtreeCount` and `directCount` per folder.
+3. It writes the ranks in batches into the rows, then in one final transaction sets `ranksReady = 1`, `status = complete` and `scanCompletedAtMs`. Clients only see natural order once this flag is set.
+
+For 30,000 items this job SHOULD finish in under 2 seconds on the reference PC.
+
+### 6.5 Refresh
+
+- `POST /api/roots/{rootId}/refresh` with optional `{"selectedFolderId": "..."}`.
+- The server increments `activeGeneration`, inserts the new root folder, sets `status = scanning`, `ranksReady = 0`, stores the selected folder's relative path in `restorePath`, cancels old-generation jobs, enqueues a scan and a purge of the old generation.
+- When the scanner inserts a folder whose `relativePath` equals `restorePath`, it sets `restoreFolderId`. The client then selects it.
+- If the scan completes without finding it, the client selects the root and shows "The folder *Trips/Beach* no longer exists."
+- Until then, the tree shows the new generation and the toolbar shows "Looking for Trips/Beach…".
+
+### 6.6 Root change and late results
+
+- Every request and response carries rootId and generation. The client drops any response whose rootId or generation differs from the current selection.
+- TanStack Query keys include rootId, generation, folderId, recursive and order. On root change the client removes all queries for the old root and aborts in-flight requests with `AbortController`.
+- The worker checks the active root and generation before writing any batch or thumbnail result and kills running FFmpeg children for cancelled roots.
+
+### 6.7 Online-only files **[Decision]**
+
+Windows 11 backs up the Pictures folder to OneDrive by default, so many archives contain online-only placeholders. Listing and `stat` do not download them. Reading their contents does, which would break the read-only and offline expectations.
+
+- `isOnlineOnly(path)` calls `GetFileAttributesW` through `koffi` and returns true when `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (0x400000) or `FILE_ATTRIBUTE_OFFLINE` (0x1000) is set. Each call costs about 100 µs. The scanner and server MUST use the async variant (`koffi` `.async()`, on a worker thread) so calls overlap with `fs.stat`: this adds about 0.5 s per 30,000 files, against 2 to 3 s for synchronous calls that block the event loop (spike S5).
+- Node reports placeholders as ordinary files (`Dirent.isFile()` true, `isSymbolicLink()` false), and `fs.stat` on them does not trigger a download (spike S6).
+- The scanner records these items with `availability = online_only`, counts them in `roots.onlineOnlyCount`, and queues no thumbnail or probe job for them.
+- The server calls `isOnlineOnly` again before every thumbnail or content read (12.1). A file the user has made available offline since the scan is served normally, and its catalogue row is updated to `local` with a thumbnail job queued. A local file that has since become online-only (OneDrive "Free up space") is refused.
+- Folders are never skipped for being cloud-backed. Only file contents are protected.
+
+---
+
+## 7. Querying the catalogue
+
+### 7.1 Discovery mode (`order=discovery`)
+
+- Recursive: `WITH RECURSIVE sub(id) AS (...)` over `parentId`, then `media WHERE folderId IN sub ORDER BY seq`.
+- Direct: `WHERE folderId = ? ORDER BY seq`.
+- `totalFound` and the anchor's position are computed in the same read transaction as the page.
+- An empty result past the end while `status = scanning` means "nothing yet", not "finished".
+
+### 7.2 Natural mode (`order=natural`)
+
+Only valid when `ranksReady = 1`. Otherwise the server returns 409 `order_not_ready`.
+
+- Recursive: items with `globalRank BETWEEN subtreeStart AND subtreeEnd`. Position = `globalRank - subtreeStart + 1`. Total = `subtreeCount`.
+- Direct: `folderId = ? ORDER BY localRank`. Position = `localRank`. Total = `directCount`.
+- Page jumps and neighbour lookups use rank ranges, so cost does not depend on position.
+
+### 7.3 Cursors
+
+- Opaque base64url JSON: `{ rootId, generation, folderId, recursive, order, key, dir }`, where `key` is the last `seq` or rank and `dir` is `next` or `prev`.
+- A cursor is stale, returning 409 `stale_cursor`, when its rootId or generation is no longer active, or when any field differs from the request parameters.
+- **[Decision]** Discovery cursors stay valid after a scan completes while the generation is active. This lets the open carousel keep its discovery order. The client stops using them for the grid once ranks are ready.
+
+---
+
+## 8. Local API
+
+### 8.1 Common rules
+
+- All routes require a valid session cookie, except `GET /api/session`, which creates one.
+- `POST`, `PUT` and `DELETE` require `Origin` equal to the app origin and header `X-CSRF-Token` equal to the session token. Otherwise 403 `csrf_failed`.
+- Every route validates `Host` against `127.0.0.1:<port>` and `localhost:<port>`. Otherwise 403 `bad_host`.
+- Every folder and media ID must belong to the session's active root and generation, or the route returns 404 `not_found`.
+- Error body: `{ "error": { "code": "stale_cursor", "message": "This list changed. Reloading." } }`. Messages never include absolute paths.
+- Responses send `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a CSP with at least `frame-ancestors 'none'`, `img-src 'self' blob:`, `media-src 'self' blob:`, `connect-src 'self'`. No CORS headers.
+- Request bodies and query strings are validated with zod schemas from `src/shared/`. Invalid input returns 400 `invalid_request`.
+
+### 8.2 Routes
+
+Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
+
+| Method and route | Result |
+| --- | --- |
+| `GET /api/session` *added* | Creates the session if missing (sets cookie). 200 `{ csrfToken, activeRoot: { rootId, generation, displayName } \| null, tools: { ffmpeg, ffprobe }, thumbnailCacheBytes }` |
+| `POST /api/roots/pick` | Body `{ startAt?: "lastFailed" }`. 201 `{ rootId, rootFolderId, generation, displayName }`, 204 on cancel, 409 `picker_busy`, 422 validation codes (5.3), 500 `picker_unavailable` |
+| `POST /api/roots/{rootId}/refresh` | Body `{ selectedFolderId? }`. 202 `{ generation, rootFolderId }` |
+| `GET /api/roots/{rootId}/status` | See 8.3 |
+| `GET /api/folders/{folderId}` *added* | `{ id, name, relativePath, scanState, hasChildren, ancestors: [{ id, name }] }`, used for breadcrumbs and refresh restore |
+| `GET /api/folders/{folderId}/children` | `{ folders: [{ id, name, relativePath, hasChildren, scanState, skipReason }] }` in natural order. tech.md's "expansion state" is read as `hasChildren` and `scanState`; expansion itself is client state. |
+| `GET /api/folders/{folderId}/media` | See 8.4 |
+| `GET /api/media/{id}/thumbnail` | Query `priority=active\|neighbour\|visible` (default `visible`). 200 `image/webp`; 202 with `Retry-After: 1` while queued (and raises job priority); 422 `thumbnail_failed`, `video_tools_unavailable` or `online_only`; 404 `not_found` or `file_unavailable` |
+| `GET` or `HEAD /api/media/{id}/content` | Original bytes, see 12.2. 422 `online_only` for online-only files |
+| `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
+| `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
+
+### 8.3 Status response
+
+```json
+{
+  "rootId": "r_x1",
+  "generation": 2,
+  "sessionActiveRootId": "r_x1",
+  "sessionActiveGeneration": 2,
+  "status": "scanning",
+  "failureCode": null,
+  "discoveredCount": 128,
+  "onlineOnlyCount": 0,
+  "ranksReady": false,
+  "restoreFolderId": null,
+  "workerAvailable": true,
+  "skipped": {
+    "count": 3,
+    "entries": [{ "relativePath": "Private", "entryKind": "folder", "reason": "access_denied" }]
+  }
+}
+```
+
+`skipped.entries` holds at most 100 rows. The UI states the total when it is larger.
+
+`sessionActiveRootId` and `sessionActiveGeneration` let a tab notice that another tab changed or refreshed the root (9.8). For a root that is no longer active, the status route returns 409 `root_changed` with the same two fields in the error body.
+
+### 8.4 Media list
+
+Query parameters:
+
+| Parameter | Rules |
+| --- | --- |
+| `recursive` | `true` or `false`, required |
+| `order` | `discovery` or `natural`, required |
+| `cursor` | Optional. Mutually exclusive with `anchorId` and `position` |
+| `anchorId` | Optional. Returns the aligned page containing this item |
+| `position` *added* | Optional one-based start, must be `1 + k × limit`. Used to fill unloaded spacers after scrollbar jumps or page eviction |
+| `limit` | Default 100, maximum 250 |
+
+With none of `cursor`, `anchorId` or `position`, the first page is returned.
+
+Response:
+
+```json
+{
+  "items": [
+    {
+      "id": "m_87cd",
+      "folderId": "f_a34b",
+      "name": "001.MOV",
+      "relativeFolder": "Trips",
+      "kind": "video",
+      "durationMs": 18400,
+      "availability": "local",
+      "thumbnailState": "pending"
+    }
+  ],
+  "firstPosition": 1,
+  "totalFound": 2,
+  "nextCursor": null,
+  "previousCursor": null,
+  "order": "natural",
+  "scanState": "complete",
+  "anchorPosition": null,
+  "generation": 2
+}
+```
+
+- `nextCursor` is null only when the scan is complete and there are no more items. While scanning, a cursor is returned even at the temporary end.
+- Errors: 400 invalid parameters, 404 unknown folder, 409 `stale_cursor` or `order_not_ready`.
+
+---
+
+## 9. Dashboard UI
+
+### 9.1 Layout
+
+| Area | Specification |
+| --- | --- |
+| Toolbar (top, fixed) | Breadcrumb of the selected folder, each segment a button that selects that folder. **Change root**, **Refresh**, **Include subfolders** switch (`role="switch"`), scan status text and a menu with **Clear thumbnail cache (412 MB)**, showing the current size from `thumbnailCacheBytes`. |
+| Left panel | Folder tree, default width 280 px, user-resizable between 200 and 480 px. Scrolls on its own. |
+| Right panel | Thumbnail grid, scrolls on its own. The tree stays visible while the grid scrolls. |
+
+Visual rules: separate panels with a background tone or a full border, never a thin rule on one edge only. No gradients. Light and dark themes follow `prefers-color-scheme`. Fonts, colour tokens, icons, component states and all user-facing wording are defined in [brand.md](./brand.md); where wording differs, brand.md wins.
+
+### 9.2 Scan status text
+
+| State | Text |
+| --- | --- |
+| Scanning | `Scanning · 128 items found` |
+| Complete, nothing skipped | `12,450 items` |
+| Complete, with skips | `12,450 items · 3 skipped` with a **Details** button opening a list of skipped relative paths and reasons |
+| Online-only files present | `12,450 items · 830 online only` (combined with skips when both apply). The count is shown during scanning too. |
+| Failed | `Scan stopped: the folder is no longer available` with **Refresh** and **Change root** |
+
+Numbers use the browser locale's grouping (`Intl.NumberFormat`).
+
+### 9.3 Folder tree
+
+- Shows the root and nested folders, including empty ones, in natural order.
+- Each row: expand/collapse arrow (only if `hasChildren`, or `scanState = pending`), folder name button. Clicking the arrow only expands or collapses. Clicking the name selects. Expanding never changes the grid.
+- The selected row is highlighted and has `aria-selected="true"`. The tree uses `role="tree"` with `treeitem` rows and standard arrow-key navigation (Up/Down move, Right expands or moves to first child, Left collapses or moves to parent, Enter selects).
+- Skipped folders appear greyed with a warning icon and a tooltip stating the reason. Selecting one shows "This folder couldn't be opened" in the grid area.
+- The flattened list of visible rows is virtualised.
+- While scanning, children of expanded folders are re-fetched every second.
+
+### 9.4 Include subfolders
+
+- Starts **on** at every app session. Keeps its value when the user changes folders. Not persisted across sessions **[Decision]**.
+- On: the selected folder and all descendants. Off: direct files only.
+
+Reference fixture (root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beach/001.jpg`, `Family/001.jpg`). Natural-order results:
+
+| Selection | Include subfolders | Grid, in order |
+| --- | --- | --- |
+| Root | On | `cover.jpg`, `Family/001.jpg`, `Trips/001.MOV`, `Trips/Beach/001.jpg` |
+| Trips | On | `Trips/001.MOV`, `Trips/Beach/001.jpg` |
+| Trips | Off | `Trips/001.MOV` |
+| Root | Off | `cover.jpg` |
+
+### 9.5 Grid
+
+- Virtualised by rows with TanStack Virtual, overscan 2 rows above and below.
+- Columns: `max(1, floor((width + 8) / (168 + 8)))`, gap 8 px. Card width stretches to fill. Recomputed on resize with `ResizeObserver`.
+- Card: a square thumbnail box (image fitted with `object-fit: contain`, neutral background), then one caption line for the filename, plus a second line for the relative parent folder when recursive is on. Row height is fixed per mode, so cards never shift when thumbnails arrive.
+- Video cards show a badge with a play glyph and duration: `m:ss` under an hour, `h:mm:ss` from an hour. With unknown duration the badge reads "Video".
+- Thumbnail states: `pending` shows a quiet skeleton; `ready` shows the image; `failed` shows a placeholder with the kind icon and the label "Preview unavailable"; `unavailable` (no video tools) shows a generic video card. Online-only items show a cloud icon with the label "Online only" and never request a thumbnail.
+- Long names are truncated in the middle with the full name in `title`.
+- The grid uses `role="grid"` with a roving tabindex: one tab stop, arrow keys move between cards, Home/End jump to the first or last item of the selection, PageUp/PageDown move one viewport. Enter or Space opens the carousel. Click opens the carousel.
+- Logical row count comes from `totalFound`. Unloaded rows render as fixed-height spacers. Missing pages are fetched by `position` when they come into view.
+- The client keeps at most 5 pages of 100 items per active grid query and evicts the least recently viewed. Queries for inactive folders are garbage-collected after 30 seconds.
+
+### 9.6 Grid ordering and anchoring
+
+- While scanning, the grid uses discovery order and grows at the end as items arrive. When the user scrolls to the current end, the next page is fetched. New items found after that are appended on the next status poll.
+- When `ranksReady` becomes true and the carousel is closed, the grid switches to natural order:
+  1. Record the first fully visible card's ID and its pixel offset from the top of the viewport.
+  2. Fetch the natural page with `anchorId`.
+  3. Scroll so the anchor card's row has the same offset.
+- If the carousel is open at that moment, the grid and carousel both stay in discovery order until the dialog closes. **[Decision]** This merges Intend.md's "defer reordering" with tech.md's "freeze the viewer order".
+
+### 9.7 Empty and error states
+
+| Situation | UI |
+| --- | --- |
+| Scanning, nothing in selection yet | "Scanning… no media found here yet" |
+| Complete, nothing in selection, recursive off, subtree has media | "No media found" plus **Include subfolders** |
+| Complete, nothing in selection | "No media found" |
+| Root unreadable at pick | Message with **Retry** and **Choose another folder**. Previous root stays. |
+| Network location picked | "Network folders aren't supported yet. Choose a folder on this PC or an attached drive." with **Choose another folder** |
+| Root lost mid-session | Banner: "The folder is no longer available. It may have been moved or the drive disconnected." **Refresh** and **Change root** |
+| Picker unavailable | "The folder picker couldn't start. Check that PowerShell is available." |
+| Worker stopped | Banner from 3.1 |
+| Root changed or refreshed in another tab | Banner from 9.8 |
+
+### 9.8 Several tabs **[Decision]**
+
+Tabs share one session and one active root. Opening several tabs is allowed and shows no warning.
+
+- Each tab tracks the rootId and generation it is displaying.
+- Each tab learns the session's active root from `sessionActiveRootId` / `sessionActiveGeneration` in status polls (every second while scanning) and from `GET /api/session` every 5 seconds while idle.
+- Tabs also post `{ type: "root-changed", rootId, generation }` on a `BroadcastChannel` named `local-media-viewer` after a successful pick or refresh, so other tabs react at once.
+- On any 404 or 409 from a data route, the tab checks `GET /api/session` before showing an error.
+- When the active root or generation differs from what the tab shows, it stops polling the old root and shows a banner: "The folder was changed in another tab." (or "The folder was refreshed in another tab.") with **Load it**. The tab never reloads by itself.
+- If the carousel is open, the banner appears inside the dialog. **Load it** closes the dialog and loads the new state.
+
+---
+
+## 10. Carousel
+
+### 10.1 Opening
+
+1. Save: opener ID, grid scroll offset, rootId, generation, folderId, recursive, order.
+2. Open a native `<dialog>` with `showModal()` straight away. Label it with `aria-labelledby` pointing at the filename heading.
+3. Show the opener's thumbnail at once, using the card's object URL. The card does not revoke that URL while the dialog holds it.
+4. Move focus to **Close**.
+5. Announce "`<filename>`, `<position>`" in a polite live region.
+6. Call `PUT /api/session/viewer {open:true}`.
+
+### 10.2 Thumbnail priority while open
+
+- Requests for the active item use `priority=active`; the two neighbours use `priority=neighbour`.
+- While the viewer lease is valid the worker does not start priority-3 (speculative) jobs. The client renews the lease every 10 s; it expires 30 s after the last renewal, so a crashed tab cannot block work.
+- Full-size neighbours are never preloaded. Adjacent videos are never preloaded.
+
+### 10.3 Contents
+
+| Element | Specification |
+| --- | --- |
+| Header | Filename (heading), relative folder, position text, **Close** |
+| Position text | `100 of 12,450`. During scanning: `100 of 145 found so far`. |
+| Navigation | **Previous** and **Next** buttons at the sides, plus ArrowLeft and ArrowRight |
+| Image | `<img>` of `/api/media/{id}/content`, fitted inside the dialog, never upscaled past natural size at fit. Until the original has decoded (`img.decode()`), the thumbnail is shown scaled to the fitted slide size, then the original replaces it in place. This is the "upgrade in place" step from Intend.md. Zoom controls: **Zoom in**, **Zoom out**, **Reset**. Mouse wheel zooms around the pointer. Drag pans when zoomed. Keys `+`, `-`, `0`. Zoom range: fit to 8×. Zoom resets on each slide. Browser EXIF orientation (`image-orientation: from-image`) applies. |
+| Video | `<video controls preload="metadata" poster={thumbnail}>`. No autoplay. Native controls supply play, pause, seek, volume and fullscreen. |
+
+### 10.4 Navigation rules
+
+- Navigation covers the whole selection, not just loaded grid pages. Item 101 opens from item 100 even if the grid has only loaded 100 cards.
+- Previous is disabled at position 1. Next is disabled at the last position. Both are disabled for a single item.
+- While scanning, Next at the current end is disabled and becomes enabled when a status poll shows more items in the selection. The carousel re-checks on each poll.
+- Arrow keys navigate only when the event target is not inside the `<video>` element or a form control, the image is at fit zoom, and the event is not already handled. When the image is zoomed, arrow keys pan.
+- Escape is left to the native dialog. In fullscreen the browser uses the first Escape to exit fullscreen, and the dialog stays open.
+
+### 10.5 Page handling
+
+- The carousel reads from the grid's page cache when the page exists. Otherwise it fetches using `previousCursor`, `nextCursor` or `position`.
+- When the requested position is within 5 items of a loaded page edge, prefetch the adjacent page.
+- The carousel's own cache keeps only the current page and its two neighbours.
+
+### 10.6 Rapid input
+
+- `requestedPosition` updates on every input, separate from the displayed slide.
+- Each load gets an incrementing request number. Responses with an older number are ignored. Obsolete fetches are aborted.
+- On each change: clear the previous frame, update the position text, show the filename if known, and show a loading indicator until the preview arrives. Controls stay active.
+- The carousel always settles on the last requested position.
+
+### 10.7 Releasing resources
+
+On slide change and on close:
+
+- Video: `pause()`, remove the `src` attribute, call `load()`.
+- Image: reset transforms. Revoke object URLs no longer referenced.
+- Exactly one `<video>` element may exist at a time.
+
+### 10.8 Failures inside the carousel
+
+| Situation | Message (navigation stays available) |
+| --- | --- |
+| Video `error` event or `MEDIA_ERR_SRC_NOT_SUPPORTED` | "This browser cannot play this video" |
+| Content 404 `file_unavailable` | "This file is unavailable. It may have been moved or the drive disconnected." with **Refresh** and **Change root** |
+| Image decode error | "This image couldn't be displayed" |
+| Thumbnail failed | Loading indicator while the original loads, then the original |
+| Online-only file (422 `online_only`) | "This file is stored online only. Make it available offline in OneDrive to view it." No request for the original is made. |
+
+A MOV file with a valid thumbnail is not assumed to be playable. Only the `<video>` element's behaviour decides.
+
+### 10.9 Closing
+
+1. Close via **Close**, Escape or the dialog `cancel` event.
+2. Release media (10.7) and call `PUT /api/session/viewer {open:false}`.
+3. If ranks became ready while open, switch the grid to natural order.
+4. Locate the last viewed item by `anchorId` and scroll its row into the viewport. If the last viewed item is the opener and the order did not change, restore the exact saved scroll offset instead.
+5. Focus the last viewed item's card after it mounts.
+
+**[Decision]** This replaces Intend.md's "returns to the original card". Returning to the opener would lose the user's place after browsing far through the carousel, which conflicts with Intend.md's purpose of returning "to the same place in the collection".
+
+---
+
+## 11. Thumbnails
+
+### 11.1 Scheduling
+
+- Concurrency: 2 image jobs and 1 video job at once.
+- Order: priority (0 to 3), then job ID.
+- Priority 3 jobs are enqueued by the worker for every discovered item in discovery order, so thumbnails build up in the background.
+- A thumbnail request for a queued job raises its priority to at least the requested level.
+- Jobs for non-active roots or generations are cancelled before they start.
+- No jobs are queued for online-only items.
+
+### 11.2 Cache
+
+- Key: SHA-256 of `fileDev`, `fileIno`, `sizeBytes`, `mtimeMs`, and the settings string `v1-webp-q75-360`.
+- Before generating, look up the key in `thumbs.db`. Identical files reached by two paths share one entry.
+- Write to a temp file in the same directory, then rename (atomic).
+- After each write, if the cache exceeds 1 GB, evict least recently accessed entries down to 900 MB.
+- **Clear thumbnail cache** removes the whole `thumbs` directory and index.
+- **[Decision]** The cache persists between sessions and is not cleared on exit. It sits in the user's own profile with the same access permissions as the originals, and it is what makes reopening an archive fast (target P2). There is no auto-clear option in the first release. The README states where the cache lives and that it holds small copies of viewed photos.
+
+### 11.3 Images (Sharp)
+
+- Rotate by EXIF orientation, resize to fit inside 360 × 360 without enlargement, encode WebP quality 75.
+- Animated GIF and WebP: first frame only.
+- Before decoding, check the file signature (11.5). Limit input pixels to 268 million (Sharp default) and time out after 15 s. A failure sets `thumbnailState = failed`.
+
+### 11.4 Video (FFprobe and FFmpeg)
+
+- Probe: `ffprobe -v error -protocol_whitelist file -show_entries format=duration -of json <path>`. Store `durationMs`. Timeout 10 s.
+- Extract: seek to `min(duration × 0.10, 5 s)`. Command: `ffmpeg -nostdin -hide_banner -loglevel error -protocol_whitelist file -ss <t> -i <path> -frames:v 1 -vf scale=360:360:force_original_aspect_ratio=decrease -f image2pipe -c:v png -`, then encode to WebP with Sharp. Timeout 20 s.
+- If extraction fails, retry once at `-ss 0`. If that fails, `thumbnailState = failed`.
+- Spawn with `shell: false` and an argument array. Paths come only from the catalogue. The MOV demuxer's external data references stay disabled (`enable_drefs` default 0).
+- If FFmpeg or FFprobe is missing at startup, set `thumbnailState = unavailable` for videos. Video cards still appear and playback still works where the browser supports it.
+
+### 11.5 File signatures
+
+| Kind | Signature | MIME |
+| --- | --- | --- |
+| JPEG | `FF D8 FF` | `image/jpeg` |
+| PNG | `89 50 4E 47 0D 0A 1A 0A` | `image/png` |
+| WebP | `RIFF....WEBP` | `image/webp` |
+| GIF | `GIF87a` or `GIF89a` | `image/gif` |
+| MP4 | `ftyp` at offset 4, brand not `qt  ` | `video/mp4` |
+| MOV | `ftyp` with brand `qt  `, or `moov`/`mdat`/`wide`/`free`/`skip` at offset 4 | `video/quicktime` |
+| WebM | `1A 45 DF A3` | `video/webm` |
+
+If the detected type is in the table, serve it with the detected MIME even if the extension disagrees. If not, return 415 `unsupported_media`. Store `detectedMime` after the first check.
+
+---
+
+## 12. Serving originals
+
+### 12.1 Path safety
+
+For every thumbnail or content read:
+
+1. Resolve the media ID through the catalogue to `canonicalRootPath + relativeFolder + name`. If `isOnlineOnly` returns true, return 422 `online_only` without opening the file (6.7).
+2. `fs.realpath.native` the result. It must equal the expected path, compared case-insensitively on Windows. A difference means a link or junction appeared, or the file moved: return 404 `file_unavailable`.
+3. Check containment by path components, including the drive letter. `D:\Photos2` is not inside `D:\Photos`.
+4. Open the file read-only, `fstat` the handle, and compare dev, ino, size and mtime with the catalogue. A mismatch returns 404 `file_unavailable`.
+5. Check the signature through the open handle.
+
+The client never sends a filesystem path.
+
+### 12.2 Range handling
+
+| Request | Response |
+| --- | --- |
+| No `Range` | 200, full body, `Content-Length`, `Accept-Ranges: bytes` |
+| One valid range (`bytes=a-b`, `bytes=a-`, `bytes=-n`) | 206, `Content-Range: bytes a-b/size`, `Content-Length` |
+| Unsatisfiable range | 416, `Content-Range: bytes */size`, no body |
+| Several ranges | Ignore `Range`, respond 200 with the full body |
+| Malformed `Range` | Ignore, respond 200 |
+| `HEAD` | Same headers as `GET`, no body |
+
+- **Open item (spike S3):** Next.js 16.5 removes `Content-Length` from every Route Handler response (`next/dist/server/send-response.js`) and sends chunked encoding, so the `Content-Length` values above cannot be delivered and HEAD cannot report the size. `Content-Range` is unaffected. If browser seeking in Edge and Chrome works without `Content-Length`, this section will be amended to drop it. If not, `/api/media/*` moves to a small custom Node server in front of Next.js.
+- Stream from the opened handle with `fs.createReadStream({ fd, start, end })`.
+- Close the handle when the response finishes or the client disconnects (`request.signal` abort).
+- `Content-Type` is the verified MIME. `Cache-Control: private, no-store`. `X-Content-Type-Options: nosniff`.
+
+---
+
+## 13. Security and privacy
+
+- Bind only to `127.0.0.1` on port `3210` by default (`MEDIA_VIEWER_PORT` overrides). The launcher opens `http://127.0.0.1:3210/`.
+- Session cookie: `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Max-Age` (ends when the browser session ends). Sessions are in SQLite and purged with the catalogue.
+- `SameSite=Strict` means other sites cannot load thumbnails or content through `<img>` or `<video>`. The Host check blocks DNS rebinding.
+- Originals and thumbnails are never placed in `public/`.
+- Logs record IDs, relative paths, error codes and timings. Never absolute paths.
+- The catalogue is deleted on clean exit and at the next launch after a crash. Thumbnails persist until eviction or **Clear thumbnail cache**.
+- No outbound network requests at runtime, and no reads that would make a cloud provider download a file (6.7).
+
+---
+
+## 14. Performance
+
+### 14.1 Targets (p95, reference PC)
+
+| ID | Action | Limit |
+| --- | --- | --- |
+| P1 | Picker confirmation to first thumbnail painted, empty app cache | 2 s |
+| P2 | Selecting an indexed folder with cached thumbnails, to first visible row painted | 200 ms |
+| P3a | Carousel open to correct cached preview with controls painted | 100 ms |
+| P3b | Slide change to correct cached preview with controls painted | 100 ms |
+| P4 | Frame interval while continuously scrolling a populated grid at 60 Hz | 20 ms |
+
+A placeholder does not count as a preview. Timeouts count as failures.
+
+### 14.2 Design rules that support the targets
+
+- Grid and tree are virtualised. No more than about 60 cards in the DOM at 1080p.
+- Fixed card sizes, so no layout shift on thumbnail arrival.
+- Recursive and count queries run in the read pool.
+- Thumbnail requests for visible cards are raised to priority 2. Carousel requests to 0 and 1.
+- Images in cards use `decoding="async"`. Originals are never loaded into the grid.
+
+### 14.3 Measurement
+
+- Instrument with `performance.mark` / `performance.measure` at: picker response, first card image `load` plus next animation frame, folder click, first row painted, dialog open, preview `load` plus next frame.
+- Reference PC: Windows, 4+ CPU cores, 16 GB RAM, local SSD, 60 Hz display. Record hardware, browser version, viewport and cache state.
+- Datasets, each flat and nested: 10,001 files and 30,000 files. Mix about 80% 12 MP JPEGs and 20% 1080p H.264 MP4. A separate stress set adds 4K clips, MOV files and a slower external drive.
+- Runs: at least 20 cold starts (catalogue and thumbnail cache cleared), 100 samples per interactive action per layout and size. Warm rows and adjacent previews before cached runs. Repeat scrolling and carousel navigation during active indexing.
+- Report p50 and p95 for every scenario, plus: uncached slide change, page crossing, full image decode, first playing video frame, scan duration, peak memory (server, worker, browser tab), dropped frames, outstanding jobs.
+- After 1,000 slide changes: carousel cache holds at most 3 pages, one `<video>` element, no growing count of detached media elements (check with a heap snapshot).
+
+---
+
+## 15. Tests and release checks
+
+### 15.1 Unit and service tests (Vitest)
+
+| ID | Covers |
+| --- | --- |
+| U1 | Natural keys: `2.jpg` < `10.jpg`, leading zeros, mixed case, Unicode NFC, 25-digit runs, `Trips` < `Trips/Beach` < `Trips2` |
+| U2 | Range parser: full, `a-b`, open-ended `a-`, suffix `-n`, unsatisfiable, multi-range, malformed |
+| U3 | Path containment across drives, case differences, `..`, prefix collisions (`D:\Photos2`) |
+| U4 | Signature sniffing for each format, extension mismatch, unknown type |
+| U5 | Cursor encode/decode and stale detection on each field |
+| U6 | Scanner on temp fixtures: empty folders, duplicate filenames in different folders, mixed-case extensions, access-denied folder (ACL deny), junction to outside the root, app data directory inside root |
+| U7 | Rank builder: subtree intervals contiguous, local ranks dense, no gaps or duplicates |
+| U8 | Media query pages: no missing or duplicate IDs across all pages in both orders, both recursion modes |
+| U9 | Online-only handling with `isOnlineOnly` mocked: scanner sets `availability` and queues no jobs; server returns 422 without opening the file; a file that turns local is served and gets a thumbnail job |
+| U10 | `isSupportedLocation`: UNC rejected, `Network` drive type rejected, fixed, removable and `subst` drives accepted |
+
+### 15.2 Component tests (React Testing Library)
+
+| ID | Covers |
+| --- | --- |
+| C1 | Tree: expanding does not change selection or grid; selecting highlights and updates breadcrumb |
+| C2 | Include subfolders keeps its value across folder changes |
+| C3 | Card renders filename, relative folder in recursive mode, video badge formats |
+| C4 | Carousel: Previous/Next disabled states at 1, last and single item; "found so far" label |
+| C5 | Rapid navigation ignores late responses (fake timers, out-of-order mock responses) |
+| C6 | Arrow keys ignored when focus is in the video element or image is zoomed |
+
+### 15.3 Browser tests (Playwright, picker stubbed)
+
+| ID | Covers | Source |
+| --- | --- | --- |
+| E1 | All four rows of the fixture table in 9.4, including both `001.jpg` files shown with their folder | Intend release checks |
+| E2 | Large archive: first cards appear before scan completes; scroll and change folders during scan | Intend |
+| E3 | Switch roots mid-scan; no item, folder or count from the old root ever appears afterwards | Intend |
+| E4 | Carousel across 100/101 in both directions with an image and a video at the boundary; counter text; first and last items; single-item folder; navigating past a broken file | Intend, tech step 5 |
+| E5 | From item 95, send 20 Next presses within 500 ms; carousel shows item 115, no stale frame, no audio playing | tech step 5 |
+| E6 | Seek in a long video, move to an image, close: audio stopped, the last viewed item's card focused and in view | Intend, 10.9 |
+| E7 | Scan finishes while carousel is open: order stays fixed until close, then grid reorders and the last viewed item stays in view | Intend, tech |
+| E8 | Refresh restores selected folder; refresh after deleting that folder selects root with notice | Intend |
+| E9 | File deleted after scan: carousel shows unavailable message; drive removed: banner with Refresh and Change root | Intend |
+| E10 | Unplayable video (for example HEVC in MOV without system codec): message shown, navigation works | Intend |
+| E11 | Range requests from the browser: seeking issues 206 responses; `HEAD` works | tech step 3 |
+| E12 | Security: wrong Host rejected; POST without CSRF token rejected; cross-origin page cannot load a thumbnail | tech |
+| E13 | Escape in video fullscreen exits fullscreen only; second Escape closes the dialog | Intend |
+| E14 | Screen reader announcements present in the live region on open and each slide change | Intend |
+| E15 | Open item 1, move to item 40, close: item 40's card is focused and in view. Open and close without moving: original scroll offset restored exactly | 10.9 |
+| E16 | Two tabs: change root in tab A; tab B shows the "changed in another tab" banner within 1 s (BroadcastChannel) and without it (poll, within 6 s); no error messages; **Load it** shows the new root. Repeat with the carousel open in tab B, and with Refresh instead of a root change | 9.8 |
+| E17 | Online-only items (mocked attribute): "Online only" card, no thumbnail request, carousel message, count in status text | 6.7 |
+
+### 15.4 Manual and environment checks
+
+| ID | Check |
+| --- | --- |
+| M1 | Real Windows picker smoke test: dialog appears in front, cancel returns 204, non-ASCII path works, network drive rejected |
+| M2 | Archive unchanged: hash every file (content, size, mtime) and list all names before and after a full scan plus viewing session. NTFS last-access times are excluded. |
+| M3 | Offline: disconnect the network, run a full session, confirm no outbound connections (Resource Monitor or a firewall log) |
+| M4 | Missing FFmpeg: images work, videos show generic cards and play where supported |
+| M5 | Performance runs from 14.3 for both sizes, results recorded in `docs/perf-results.md` |
+| M6 | Real OneDrive folder with online-only files, network disconnected: full scan and browsing; afterwards every placeholder is still online-only in Explorer and OneDrive shows no download activity. Make one file available offline mid-session and confirm it then opens. |
+
+---
+
+## 16. Delivery plan
+
+| Milestone | Contents | Exit criteria |
+| --- | --- | --- |
+| 1. Root and tree | Launcher, session/CSRF, picker, path validation, scanner with online-only detection, folder tree, status polling | U1, U3, U6, U9 (scanner part), U10, C1, M1 |
+| 2. Grid | Media queries in both orders, ranks, virtual grid, thumbnail worker and cache. Measure P1 here; if it fails on the reference PC, add a preview step from the embedded JPEG thumbnail (see 17, item 6). | U5, U7, U8, C2, C3, E1, E2, E3, E17 (grid part) |
+| 3. Viewer and streaming | Carousel, image zoom, thumbnail-to-original upgrade, video player, range streaming, signatures | U2, U4, U9, C4 to C6, E4 to E7, E10, E11, E13 to E15, E17 |
+| 4. Hardening | Refresh, root changes, multi-tab handling, unavailable files, junctions outside root, security headers, cache clear with size, README cache note | E8, E9, E12, E16, M2 to M4, M6 |
+| 5. Performance | Instrumentation, datasets, measurement runs, fixes | M5 meets 14.1 |
+
+---
+
+## 17. Resolved questions
+
+These were open after the first draft. Each is now decided and reflected in the sections listed.
+
+| # | Question | Decision | Why | Sections |
+| --- | --- | --- | --- | --- |
+| 1 | OneDrive online-only files | Detect with `GetFileAttributesW`, list them as "Online only", never read their contents, recheck before every read | Windows 11 backs up Pictures to OneDrive by default. Skipping them hides photos without explanation; reading them downloads the archive and fails offline. | 1.1, 3.2, 4.2, 6.1, 6.7, 8.2 to 8.4, 9.2, 9.5, 10.8, 11.1, 12.1, U9, E17, M6 |
+| 2 | Where Close returns | To the last viewed item. The exact scroll offset is restored when the user did not move. | Returning to the opener loses the user's place after browsing far, which conflicts with Intend.md's stated purpose. Same implementation cost. | 10.9, E6, E7, E15 |
+| 3 | Network drives | Rejected in the first release with a clear message. Rules isolated in `isSupportedLocation`. | Performance targets assume local storage. Network shares add disconnect and path-safety cases. NAS support is the first candidate for the next release. | 5.3, 9.7, U10 |
+| 4 | Several tabs | Allowed, no warning. Tabs detect a root change or refresh and offer **Load it**. | A warning annoys users and does not prevent the problem. Detection uses existing polls plus a `BroadcastChannel`. | 8.2, 8.3, 9.7, 9.8, E16 |
+| 5 | Clearing thumbnails on exit | No. Cache persists, manual clear shows its size, README documents the location. | The cache has the same access permissions as the originals and is needed for target P2. A temporary-cache launcher option can be added later if wanted. | 8.2, 9.1, 11.2 |
+| 6 | "Useful previews first, upgrade in place" | Placeholder, then 360 px thumbnail, then the original in the carousel shown over the scaled thumbnail. No embedded-JPEG preview step unless P1 fails in milestone 2. | Sharp makes a 360 px thumbnail from a 12 MP JPEG in tens of milliseconds, well inside the 2 s budget. Embedded previews add a dependency, a second cache entry and often wrong rotation. | 10.3, 16 |
+
+Intend.md still says Close returns to the original card. Update it to match decision 2 so the two documents agree.
+
+---
+
+## 18. References
+
+- [Intend.md](./Intend.md), product intent
+- [tech.md](./tech.md), technical design
+- [brand.md](./brand.md), visual style, wording and screen structure
+- [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
+- [Windows Forms FolderBrowserDialog](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.folderbrowserdialog)
+- [MDN guide to HTTP range requests](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests)

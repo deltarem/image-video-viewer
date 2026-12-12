@@ -1,0 +1,9 @@
+node_modules/
+.next/
+dist/
+.fixtures/
+.spike-data/
+test-results/
+playwright-report/
+package-lock.json
+docs/

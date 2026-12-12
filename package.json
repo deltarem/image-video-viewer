@@ -1,0 +1,60 @@
+{
+  "name": "local-media-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browse a local photo and video archive on Windows without importing or changing files.",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3210",
+    "build": "next build && npm run build:node",
+    "build:node": "node scripts/build-node.mjs",
+    "start": "next start -H 127.0.0.1 -p 3210",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write src tests spikes scripts \"*.{ts,mts,mjs,json}\"",
+    "format:check": "prettier --check src tests spikes scripts \"*.{ts,mts,mjs,json}\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "fixtures:basic": "tsx tests/fixtures/make-basic.ts",
+    "fixtures:edge": "tsx tests/fixtures/make-edge.ts",
+    "fixtures:large": "tsx tests/fixtures/make-large.ts"
+  },
+  "dependencies": {
+    "@fluentui/react-icons": "2.0.348",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-virtual": "3.14.34",
+    "better-sqlite3": "13.2.0",
+    "koffi": "3.5.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "allowScripts": {
+    "better-sqlite3": false,
+    "koffi": false
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.1",
+    "ffmpeg-static": "5.3.0",
+    "ffprobe-static": "3.1.0",
+    "jsdom": "31.2.0",
+    "prettier": "3.10.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

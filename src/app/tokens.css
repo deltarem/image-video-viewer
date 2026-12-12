@@ -1,0 +1,107 @@
+/* Design tokens from docs/brand.md section 12. Contrast checked in brand.md 4.4. */
+
+:root {
+  color-scheme: light dark;
+
+  --font-text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.24);
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* light */
+  --bg: #f4f4f4;
+  --panel: #ffffff;
+  --raised: #ffffff;
+  --hover: #efefef;
+  --thumb: #e8e8e8;
+  --divider: #e2e2e2;
+  --control-border: #8c8c8c;
+  --text: #1a1a1a;
+  --text-2: #525252;
+  --text-muted: #6b6b6b;
+  --accent: #2f6bea;
+  --accent-hover: #2559c9;
+  --accent-pressed: #1f4db0;
+  --on-accent: #ffffff;
+  --accent-text: #1f5bd6;
+  --selected: #dce7fd;
+  --focus: #1f5bd6;
+  --success: #1c7a4a;
+  --warning: #8a5a00;
+  --danger: #c42b2b;
+  --banner-info: #dce7fd;
+  --banner-warning: #fff4db;
+  --banner-danger: #fde7e7;
+
+  /* viewer, same in both themes */
+  --viewer-stage: #0b0b0b;
+  --viewer-bar: #161616;
+  --viewer-control: #262626;
+  --viewer-control-hover: #333333;
+  --viewer-text: #f2f2f2;
+  --viewer-text-2: #b3b3b3;
+  --viewer-focus: #7aa7ff;
+  --badge-bg: rgba(0, 0, 0, 0.72);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141414;
+    --panel: #1c1c1c;
+    --raised: #262626;
+    --hover: #262626;
+    --thumb: #2b2b2b;
+    --divider: #2e2e2e;
+    --control-border: #737373;
+    --text: #ededed;
+    --text-2: #a8a8a8;
+    --text-muted: #8f8f8f;
+    --accent-text: #7aa7ff;
+    --selected: #1f3359;
+    --focus: #7aa7ff;
+    --success: #55c78f;
+    --warning: #f0b44c;
+    --danger: #ff7a7a;
+    --banner-info: #1f3359;
+    --banner-warning: #3a2e12;
+    --banner-danger: #3b1b1b;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text);
+  background: var(--bg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
