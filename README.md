@@ -24,13 +24,13 @@ The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and del
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Next.js dev server only (no worker, so scans do not run) |
+| `npm run dev` | Dev server and worker on http://127.0.0.1:3210. Page and server code reload on change; restart it after changing `src/worker`. |
 | `npm test` | Unit tests (Vitest). The process tests need `npm run build` first. |
 | `npm run test:e2e` | Browser tests in Edge and Chrome (Playwright). Needs `npm run build` first. |
 | `npm run perf -- <folder>` | Measures the first preview and folder-click times on an archive. Needs `npm run build` first. |
 | `npm run lint` / `npm run typecheck` / `npm run format` | Code checks |
 
-Opt-in checks: `LMV_REAL_PICKER=1 npm test` drives the real folder dialog (it opens on screen); `LMV_LARGE_ARCHIVE=<folder> npm run test:e2e` scans a large archive in the browser.
+Opt-in checks: `LMV_REAL_PICKER=1 npm test` drives the real folder dialog (it opens on screen; close any folder dialog of the app first); `LMV_LARGE_ARCHIVE=<folder> npm run test:e2e` scans a large archive in the browser.
 
 ## Test fixtures
 

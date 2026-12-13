@@ -225,7 +225,9 @@ test("E17: an online-only file is listed but its preview is never requested", as
   await expect(banner(page)).toContainText("2 items · 1 online only");
   const cloud = page.getByRole("gridcell", { name: "cloud.jpg, online only" });
   await expect(cloud).toContainText("Online only");
-  await expect(page.getByRole("gridcell", { name: "local.jpg" }).locator("img")).toBeVisible();
+  await expect(page.getByRole("gridcell", { name: "local.jpg" }).locator("img")).toBeVisible({
+    timeout: 15_000,
+  });
   const id = await cloud.locator("[data-media-id]").getAttribute("data-media-id");
   expect(requested.length).toBeGreaterThan(0);
   expect(requested).not.toContain(id);

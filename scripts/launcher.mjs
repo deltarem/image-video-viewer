@@ -1,6 +1,8 @@
 // Starts Local Media Viewer (spec 3, plan T1.1).
 //
-//   node scripts/launcher.mjs [--no-browser] [--port 3210]
+//   node scripts/launcher.mjs [--no-browser] [--port 3210] [--dev]
+//
+// --dev (npm run dev) bundles the worker first and runs `next dev` instead of the built server.
 //
 // 1. Deletes the catalogue left by a previous session or crash (spec 4.1, 13).
 // 2. Checks the build, Node and FFmpeg.
@@ -19,7 +21,8 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(repo);
 
 const args = process.argv.slice(2);
-const openBrowser = !args.includes("--no-browser");
+const dev = args.includes("--dev");
+const openBrowser = !dev && !args.includes("--no-browser");
 const portArg = args.indexOf("--port");
 const port = Number(portArg >= 0 ? args[portArg + 1] : (process.env.MEDIA_VIEWER_PORT ?? 3210));
 const dataDir = path.resolve(
@@ -64,8 +67,9 @@ function onPath(exe) {
 // Checks.
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 26) fail(`Node.js 26 or newer is needed (found ${process.versions.node}).`);
+if (dev) await import("./build-node.mjs");
 if (
-  !existsSync(path.join(repo, ".next", "BUILD_ID")) ||
+  (!dev && !existsSync(path.join(repo, ".next", "BUILD_ID"))) ||
   !existsSync(path.join(repo, "dist", "worker.js"))
 ) {
   fail("No build found. Run: npm run build");
@@ -119,7 +123,8 @@ function startWorker() {
 
 function startServer() {
   const nextBin = path.join(repo, "node_modules", "next", "dist", "bin", "next");
-  server = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], {
+  const command = dev ? "dev" : "start";
+  server = spawn(process.execPath, [nextBin, command, "-H", "127.0.0.1", "-p", String(port)], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });

@@ -36,6 +36,18 @@ test.describe("welcome and picker", () => {
     await expect(page.getByRole("button", { name: "Choose root folder" })).toBeEnabled();
   });
 
+  test("reloading the page closes its picker, so the next one can open", async ({ page }) => {
+    await stub({ status: "cancelled", delayMs: 60_000 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Choose root folder" }).click();
+    await expect.poll(async () => (await pickerCalls()).length).toBe(1);
+
+    await page.reload();
+    await stub({ status: "selected", path: fixtures().basicRoot, driveType: "Fixed" });
+    await page.getByRole("button", { name: "Choose root folder" }).click();
+    await expect(page.getByRole("tree", { name: "Folders" })).toBeVisible();
+  });
+
   test("an unreadable folder offers Retry, which reopens the picker there", async ({ page }) => {
     const { deniedFolder } = fixtures();
     await stub({ status: "selected", path: deniedFolder, driveType: "Fixed" });

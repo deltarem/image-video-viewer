@@ -7,12 +7,15 @@ const FindWindowExW = user32.func(
 );
 const IsWindowVisible = user32.func("int __stdcall IsWindowVisible(void* hwnd)");
 const GetDlgCtrlID = user32.func("int __stdcall GetDlgCtrlID(void* hwnd)");
+const GetWindowLongW = user32.func("long __stdcall GetWindowLongW(void* hwnd, int index)");
 const PostMessageW = user32.func(
   "int __stdcall PostMessageW(void* hwnd, uint32 msg, uintptr wParam, intptr lParam)",
 );
 
 const WM_COMMAND = 0x0111;
 const BM_CLICK = 0x00f5;
+const GWL_EXSTYLE = -20;
+const WS_EX_TOPMOST = 0x8;
 const IDOK = 1;
 const IDCANCEL = 2;
 const TITLES = ["Choose a folder to browse", "Browse For Folder"];
@@ -31,6 +34,15 @@ export async function waitForPickerDialog(timeoutMs = 20_000): Promise<unknown> 
     await sleep(50);
   }
   throw new Error("folder dialog did not appear");
+}
+
+/** Always on top: otherwise the dialog can open behind the browser, where nobody sees it. */
+export function isTopMost(dialog: unknown): boolean {
+  return (GetWindowLongW(dialog, GWL_EXSTYLE) & WS_EX_TOPMOST) !== 0;
+}
+
+export function isOpen(dialog: unknown): boolean {
+  return IsWindowVisible(dialog) !== 0;
 }
 
 export function pressOk(dialog: unknown): void {

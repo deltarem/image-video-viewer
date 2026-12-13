@@ -124,16 +124,27 @@ export function rememberFailedPick(db: Db, session: SessionRow, path: string): v
   db.prepare("UPDATE sessions SET lastFailedPick = ? WHERE id = ?").run(path, session.id);
 }
 
-// Picker lock (spec 5.2): one open picker across the app, stored in service_state.
+// Picker lock (spec 5.2): one open picker across the app, stored in service_state as
+// "<server process id>:<expiry>". A lock left by a server that has stopped doesn't count.
+function lockHeld(value: string | null, now: number): boolean {
+  const [pid = 0, expiry = 0] = (value ?? "").split(":").map(Number);
+  if (!pid || !(expiry > now)) return false;
+  try {
+    process.kill(pid, 0); // signal 0 only checks that the process exists
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function acquirePickerLock(db: Db, ttlMs: number): boolean {
   return db
     .transaction(() => {
       const now = Date.now();
-      const held = Number(getServiceValue(db, "pickerLock") ?? 0);
-      if (held > now) return false;
+      if (lockHeld(getServiceValue(db, "pickerLock"), now)) return false;
       db.prepare(
         "INSERT INTO service_state (key, value) VALUES ('pickerLock', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-      ).run(String(now + ttlMs));
+      ).run(`${process.pid}:${now + ttlMs}`);
       return true;
     })
     .immediate();

@@ -29,7 +29,8 @@ export class WindowsFolderPicker implements FolderPicker {
     private readonly timeoutMs = PICKER_TIMEOUT_MS,
   ) {}
 
-  pick(startAt?: string): Promise<PickResult> {
+  pick(startAt?: string, signal?: AbortSignal): Promise<PickResult> {
+    if (signal?.aborted) return Promise.resolve({ status: "cancelled" });
     // Fixed argument array, no shell. The only variable argument is a server-held start folder.
     const args = [
       "-NoProfile",
@@ -58,13 +59,16 @@ export class WindowsFolderPicker implements FolderPicker {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        signal?.removeEventListener("abort", close);
         resolve(result);
       };
-      // Spec 5.2: a picker left open for 10 minutes is killed and treated as cancelled.
-      const timer = setTimeout(() => {
+      const close = () => {
         child.kill();
         finish({ status: "cancelled" });
-      }, this.timeoutMs);
+      };
+      // Spec 5.2: a picker left open for 10 minutes is killed and treated as cancelled.
+      const timer = setTimeout(close, this.timeoutMs);
+      signal?.addEventListener("abort", close);
       child.stdout.setEncoding("utf8").on("data", (d: string) => (stdout += d));
       child.on("error", (err) => finish({ status: "error", message: err.message }));
       child.on("exit", () => finish(parsePickerOutput(stdout)));

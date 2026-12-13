@@ -11,7 +11,10 @@ export const ERRORS = {
     status: 404,
     message: "This file is unavailable. It may have been moved or the drive disconnected.",
   },
-  picker_busy: { status: 409, message: "A folder picker is already open." },
+  picker_busy: {
+    status: 409,
+    message: "A folder window is already open. Look behind other windows or on another screen.",
+  },
   root_changed: { status: 409, message: "The folder was changed in another tab." },
   stale_cursor: { status: 409, message: "This list changed. Reloading." },
   order_not_ready: { status: 409, message: "The final order is not ready yet." },

@@ -23,16 +23,19 @@ export function POST(request: Request): Promise<Response> {
     const startAt =
       parsed.data.startAt === "lastFailed" ? (session.lastFailedPick ?? undefined) : undefined;
 
+    // A page that was closed or reloaded can't use the answer. Its dialog closes with it, so that it
+    // doesn't block the next pick.
+    const { signal } = request;
     // The lock outlives the picker's own timeout so a stuck process cannot leave it held forever.
     if (!acquirePickerLock(db, PICKER_TIMEOUT_MS + 60_000)) throw new ApiError("picker_busy");
     let result;
     try {
-      result = await getPicker().pick(startAt);
+      result = await getPicker().pick(startAt, signal);
     } finally {
       releasePickerLock(db);
     }
 
-    if (result.status === "cancelled") return empty(204);
+    if (result.status === "cancelled" || signal.aborted) return empty(204);
     if (result.status === "error") throw new ApiError("picker_unavailable");
 
     const valid = await validateRoot(result.path, result.driveType, appDataDir());

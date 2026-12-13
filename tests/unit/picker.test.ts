@@ -7,7 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { StubFolderPicker } from "@/server/picker/stubPicker";
 import { parsePickerOutput, type PickResult } from "@/server/picker/types";
 import { WindowsFolderPicker } from "@/server/picker/windowsPicker";
-import { pressCancel, pressOk, waitForPickerDialog } from "../support/dialogDriver";
+import {
+  isOpen,
+  isTopMost,
+  pressCancel,
+  pressOk,
+  waitForPickerDialog,
+} from "../support/dialogDriver";
 
 let dir: string;
 let unicodeFolder: string;
@@ -76,6 +82,19 @@ contract(
   },
   process.env.LMV_REAL_PICKER === "1",
 );
+
+describe.skipIf(process.env.LMV_REAL_PICKER !== "1")("Windows picker extras", () => {
+  it("opens on top of other windows, and closes when the request is aborted", async () => {
+    const page = new AbortController();
+    const result = new WindowsFolderPicker().pick(unicodeFolder, page.signal);
+    const dialog = await waitForPickerDialog();
+    const topMost = isTopMost(dialog);
+    page.abort();
+    expect(await result).toEqual({ status: "cancelled" });
+    await expect.poll(() => isOpen(dialog)).toBe(false);
+    expect(topMost).toBe(true);
+  });
+});
 
 describe("stub picker extras", () => {
   it("records the start folder it was given (for Retry)", async () => {

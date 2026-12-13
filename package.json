@@ -7,7 +7,7 @@
     "node": ">=26 <27"
   },
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 3210",
+    "dev": "node scripts/launcher.mjs --dev",
     "build": "next build && npm run build:node",
     "build:node": "node scripts/build-node.mjs",
     "start": "node scripts/launcher.mjs",

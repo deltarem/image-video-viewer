@@ -7,7 +7,8 @@ export type PickResult =
   | { status: "error"; message: string };
 
 export interface FolderPicker {
-  pick(startAt?: string): Promise<PickResult>;
+  /** Aborting `signal` closes the dialog; the result is then "cancelled". */
+  pick(startAt?: string, signal?: AbortSignal): Promise<PickResult>;
 }
 
 export function parsePickerOutput(stdout: string): PickResult {

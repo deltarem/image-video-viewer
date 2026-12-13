@@ -78,6 +78,7 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 - The server and worker communicate only through SQLite. No sockets or pipes.
 - The server writes `roots`, `jobs` and lease rows. The worker polls `jobs` every 100 ms when idle and immediately after finishing a job.
 - The worker writes a heartbeat to `service_state` every 2 s. If the heartbeat is older than 10 s, the status endpoint reports `workerAvailable: false` and the UI shows "Indexing service stopped. Restart the app."
+- `npm run dev` also goes through the launcher (`--dev`): it bundles the worker, starts it, and runs `next dev` in place of the built server.
 - The launcher restarts a crashed worker up to 3 times. On start, the worker treats any root with `status = scanning` as interrupted and starts a new generation for it (same as Refresh).
 
 ### 3.2 Packaging
@@ -229,9 +230,11 @@ Index: `(state, lane, priority, id)`; unique `(rootId, generation, mediaId, type
   - Calls no cmdlets (`Test-Path`, `New-Object`, `ConvertTo-Json` and so on). In pwsh 7 the first cmdlet call searches every module folder and took 4 to 5 s on the development PC; with .NET calls only, the dialog appears in 1.2 to 1.6 s (spike S1). Loads WinForms with `[Reflection.Assembly]::Load('System.Windows.Forms')`, falling back to `Add-Type` on Windows PowerShell 5.1.
   - Sets `[Console]::OutputEncoding` to UTF-8 so non-ASCII paths survive.
   - Uses `System.Windows.Forms.FolderBrowserDialog` with `ShowNewFolderButton = $false` and a description "Choose a folder to browse".
-  - Shows the dialog owned by a hidden `TopMost` form so it appears in front of the browser.
+  - Shows the dialog owned by a hidden `TopMost` form so it appears in front of the browser. `TopMost` MUST be set after the form is shown: set before, it has no effect and the dialog opens behind the browser.
   - Writes one JSON line to stdout: `{"status":"selected","path":"D:\\Photos","driveType":"Fixed"}` or `{"status":"cancelled"}`. `driveType` comes from `System.IO.DriveInfo`.
-- One picker at a time across the app. A second request returns 409 `picker_busy`.
+- One picker at a time across the app. A second request returns 409 `picker_busy`, and the message says where to look for the open dialog.
+- If the page that opened the picker is closed or reloaded, the server closes the dialog and treats the result as cancelled.
+- The lock holds the server's process ID and an expiry time. A lock from a server that is no longer running is ignored.
 - If the picker has not returned after 10 minutes, the server kills it and treats the result as cancelled.
 - `FolderPicker` is a TypeScript interface (`pick(startAt?): Promise<PickResult>`). The Windows implementation is the only one shipped. Browser tests use a stub selected by the `MEDIA_VIEWER_PICKER=stub` environment variable.
 

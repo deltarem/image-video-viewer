@@ -1,5 +1,6 @@
 // API routes (plan T1.4, T1.8, T1.13): session, pick, status, folders. Handlers are called
 // directly with Request objects and the stub picker.
+import { spawnSync } from "node:child_process";
 import { writeFile, readFile, rm, mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { POST as pickRoute } from "@/app/api/roots/pick/route";
 import { GET as statusRoute } from "@/app/api/roots/[rootId]/status/route";
 import { GET as sessionRoute } from "@/app/api/session/route";
 import { acquirePickerLock, releasePickerLock } from "@/server/catalogue/roots";
-import { serverDb } from "@/server/db/open";
+import { serverDb, setServiceValue } from "@/server/db/open";
 import type {
   ChildrenResponse,
   FolderResponse,
@@ -281,6 +282,15 @@ describe("POST /api/roots/pick (T1.8)", () => {
     expect(res.status).toBe(409);
     expect(await errorCode(res)).toBe("picker_busy");
     releasePickerLock(serverDb());
+    expect((await pick(s)).status).toBe(204);
+  });
+
+  it("ignores a lock left by a server that has stopped", async () => {
+    const s = await newSession();
+    await stub({ status: "cancelled" });
+    // A process that has certainly ended.
+    const ended = spawnSync(process.execPath, ["--version"]).pid;
+    setServiceValue(serverDb(), "pickerLock", `${ended}:${Date.now() + 60_000}`);
     expect((await pick(s)).status).toBe(204);
   });
 

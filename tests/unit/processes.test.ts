@@ -61,6 +61,7 @@ function waitForLine(child: ChildProcess, pattern: RegExp, timeoutMs: number): P
 describe.skipIf(!built)("launcher (T1.1)", () => {
   it("starts both processes, then stops them and deletes the catalogue", async () => {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), "lmv-launch-"));
+    let stop = async () => {};
     try {
       // A catalogue left behind by a crash must be gone after start.
       const stale = openCatalogue(path.join(dataDir, "catalogue.db"));
@@ -77,6 +78,10 @@ describe.skipIf(!built)("launcher (T1.1)", () => {
         },
       );
       const exited = new Promise<number | null>((r) => launcher.on("exit", r));
+      stop = async () => {
+        launcher.stdin!.write("stop\n");
+        await exited;
+      };
       await waitForLine(launcher, /ready at/, 90_000);
 
       const res = await fetch(`http://127.0.0.1:${port}/api/session`);
@@ -94,7 +99,8 @@ describe.skipIf(!built)("launcher (T1.1)", () => {
       const children = await childPids(launcher.pid!);
       expect(children.length).toBeGreaterThanOrEqual(2);
 
-      launcher.stdin!.write("stop\n");
+      await stop();
+      stop = async () => {};
       expect(await exited).toBe(0);
       await sleep(500);
       for (const pid of children) expect(alive(pid)).toBe(false);
@@ -102,6 +108,7 @@ describe.skipIf(!built)("launcher (T1.1)", () => {
         expect(existsSync(path.join(dataDir, `catalogue.db${suffix}`))).toBe(false);
       await expect(fetch(`http://127.0.0.1:${port}/api/session`)).rejects.toThrow();
     } finally {
+      await stop(); // after a failed check, so that the files can be deleted and the error is shown
       await rm(dataDir, { recursive: true, force: true });
     }
   }, 120_000);

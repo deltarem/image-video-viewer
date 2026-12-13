@@ -71,7 +71,6 @@ try {
 
   # Hidden top-most owner window so the dialog opens in front of the browser.
   $owner = [System.Windows.Forms.Form]::new()
-  $owner.TopMost = $true
   $owner.ShowInTaskbar = $false
   $owner.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
   $owner.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -81,6 +80,8 @@ try {
   $owner.Height = 1
   $owner.Opacity = 0
   $owner.Show()
+  # After Show(): set before it, Windows drops the flag, and the dialog opens behind the browser.
+  $owner.TopMost = $true
   $owner.Activate()
   Write-Trace 'owner-shown'
 

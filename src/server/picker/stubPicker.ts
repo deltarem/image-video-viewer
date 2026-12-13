@@ -4,6 +4,7 @@
 // and appends the startAt it received to <file>.calls so tests can check Retry.
 import { appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { appDataDir } from "../config";
 import type { FolderPicker, PickResult } from "./types";
 
@@ -14,7 +15,7 @@ export function stubFile(): string {
 export class StubFolderPicker implements FolderPicker {
   constructor(private readonly file = stubFile()) {}
 
-  async pick(startAt?: string): Promise<PickResult> {
+  async pick(startAt?: string, signal?: AbortSignal): Promise<PickResult> {
     await appendFile(`${this.file}.calls`, `${JSON.stringify({ startAt: startAt ?? null })}\n`);
     let answer: PickResult & { delayMs?: number };
     try {
@@ -22,7 +23,13 @@ export class StubFolderPicker implements FolderPicker {
     } catch {
       return { status: "cancelled" };
     }
-    if (answer.delayMs) await new Promise((r) => setTimeout(r, answer.delayMs));
+    if (answer.delayMs) {
+      try {
+        await sleep(answer.delayMs, undefined, { signal });
+      } catch {
+        return { status: "cancelled" };
+      }
+    }
     return answer;
   }
 }
