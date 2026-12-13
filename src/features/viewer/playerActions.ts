@@ -1,0 +1,93 @@
+// What the controls and keys of a video do (spec 10.10).
+import { useEffect, useState } from "react";
+
+const SEEK_STEP_S = 5;
+const VOLUME_STEP = 0.1;
+
+/** A copy of the video's state that React can draw. */
+export type Playback = {
+  time: number;
+  duration: number;
+  paused: boolean;
+  ended: boolean;
+  volume: number;
+  muted: boolean;
+  /** The picture stands still until more has arrived. */
+  waiting: boolean;
+};
+
+const STATE_EVENTS = [
+  ...["loadedmetadata", "durationchange", "timeupdate", "play", "pause", "ended", "volumechange"],
+  ...["waiting", "seeking", "seeked", "playing", "canplay"],
+];
+
+export const isPlaying = (p: Pick<Playback, "paused" | "ended">) => !p.paused && !p.ended;
+
+export function usePlayback(video: HTMLVideoElement | null): Playback | null {
+  const [playback, setPlayback] = useState<Playback | null>(null);
+  useEffect(() => {
+    if (!video) return;
+    let waiting = false;
+    const update = (e: Event) => {
+      if (e.type === "waiting" || e.type === "seeking") waiting = true;
+      if (e.type === "seeked" || e.type === "playing" || e.type === "canplay") waiting = false;
+      const { currentTime: time, duration, paused, ended, volume, muted } = video;
+      setPlayback(
+        Number.isFinite(duration) && duration > 0
+          ? { time, duration, paused, ended, volume, muted, waiting }
+          : null,
+      );
+    };
+    for (const type of STATE_EVENTS) video.addEventListener(type, update);
+    return () => {
+      for (const type of STATE_EVENTS) video.removeEventListener(type, update);
+      setPlayback(null);
+    };
+  }, [video]);
+  return playback;
+}
+
+export function togglePlay(video: HTMLVideoElement): void {
+  // A refusal is followed by an error event, which is handled where the source is chosen.
+  if (isPlaying(video)) video.pause();
+  else void video.play().catch(() => {});
+}
+
+export function setVolume(video: HTMLVideoElement, volume: number): void {
+  video.volume = Math.min(1, Math.max(0, volume));
+  video.muted = false;
+}
+
+export function toggleSound(video: HTMLVideoElement): void {
+  if (video.volume === 0) setVolume(video, 1);
+  else video.muted = !video.muted;
+}
+
+export function seekTo(video: HTMLVideoElement, seconds: number): void {
+  video.currentTime = Math.min(video.duration, Math.max(0, seconds));
+}
+
+/** Keys while the focus is in the player. Returns whether the key was used. */
+export function playerKey(key: string, target: HTMLElement, video: HTMLVideoElement): boolean {
+  const slider = target.closest("input");
+  switch (key) {
+    case " ":
+      // A focused button does what it says.
+      if (target.closest("button")) return false;
+      togglePlay(video);
+      return true;
+    case "ArrowLeft":
+    case "ArrowRight":
+      if (slider && slider.getAttribute("aria-label") !== "Seek") return false;
+      seekTo(video, video.currentTime + (key === "ArrowRight" ? SEEK_STEP_S : -SEEK_STEP_S));
+      return true;
+    case "ArrowUp":
+    case "ArrowDown": {
+      if (slider) return false;
+      setVolume(video, video.volume + (key === "ArrowUp" ? VOLUME_STEP : -VOLUME_STEP));
+      return true;
+    }
+    default:
+      return false;
+  }
+}

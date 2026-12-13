@@ -15,6 +15,8 @@ export type SessionMedia = CatalogueFile & {
   thumbnailState: ThumbnailState;
   thumbKey: string | null;
   durationMs: number | null;
+  /** VideoProbe as JSON, once the file has been looked at. */
+  probe: string | null;
 };
 
 export function findSessionMedia(
@@ -26,7 +28,7 @@ export function findSessionMedia(
     .prepare(
       `SELECT m.id, m.rootId, m.generation, m.kind, m.name, r.canonicalPath,
          f.relativePath AS relativeFolder, m.sizeBytes, m.mtimeMs, m.fileDev, m.fileIno,
-         m.availability, m.thumbnailState, m.thumbKey, m.durationMs
+         m.availability, m.thumbnailState, m.thumbKey, m.durationMs, m.probe
        FROM media m
        JOIN folders f ON f.id = m.folderId
        JOIN roots r ON r.id = m.rootId AND r.activeGeneration = m.generation

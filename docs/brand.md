@@ -256,6 +256,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
    tree on --panel        grid on --bg, scrolls on its own
 ```
 
+- Sorted by date, the date rail (8.6) stands at the right edge of the grid, in place of the scrollbar.
 - Toolbar row on `--raised`. Breadcrumb on the left, actions in the middle, status text and the More menu on the right. Below 900 px width the status text moves to a second toolbar line.
 - The tree panel (`--panel`) and the grid (`--bg`) are separated by tone alone. A 4 px drag handle between them is invisible until hovered, when it shows `--control-border` across its full height.
 - The selected tree row (`[ Beach ]`) has the `--selected` background. Skipped folders (`! Private`) use `--text-muted` with a Warning icon, and `--text-2` while selected (contrast).
@@ -299,14 +300,33 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 
 - Full-viewport `<dialog>`. Top bar: filename (subtitle), folder (body small, `--viewer-text-2`), position centred (body, tabular numbers), Close on the right.
 - Previous and Next are 48 px circular `--viewer-control` buttons, vertically centred. Disabled ones drop to 40% opacity and stay in place so the layout doesn't shift.
-- The zoom bar shows only for images. Videos use the browser's native controls, unstyled.
+- The zoom bar shows only for images. Videos have their controls in the same place, on `--viewer-bar`: play, seek bar, time, mute, volume, full screen.
+- Seek bar and volume: 4 px track in `--control-border`, the part played in `--viewer-text`, a 12 px round knob. The part up to the pointer is `--viewer-text-2`. No blue (4.5). The clickable area is 32 px high.
+- The preview above the seek bar: the picture with a 2 px `--viewer-text` outline on all sides and `--radius-md`, at most 240 × 180 px. Under it the time, as caption on `--badge-bg`.
 - Loading shows a 24 px spinner centred on the stage, over the scaled thumbnail if one exists.
-- Messages ("This browser cannot play this video") sit centred on the stage in body text with an icon, plus any action buttons below.
+- Messages ("This video can't be played. The file may be damaged.") sit centred on the stage in body text with an icon, plus any action buttons below.
 
 ### 8.5 Banners and popovers
 
 - Banners sit directly under the toolbar and span the grid area. Full tinted background (`--banner-info`, `--banner-warning`, `--banner-danger`), `--radius-lg`, 12 px padding, an icon on the left, message text, action buttons on the right, and a Dismiss button where the state allows.
 - The skipped-items **Details** popover: `--raised` background, full `--divider` outline, shadow, max height 360 px with scroll, one row per item showing the mono relative path and the reason in `--text-2`.
+
+### 8.6 Date rail
+
+```
+   grid            |
+  +-------+  2024  |
+  |       |    .   |   year: caption, --text-2, --text on hover
+  +-------+  2023  |   month: 3 px dot, --text-muted
+  001.jpg  [Mar 2022]  place in the list: filled label
+  +-------+    .   |
+  |       |  2021  |   pointer: outlined label with the month there
+```
+
+- 72 px wide, on `--bg` like the grid, without a line or a tone of its own.
+- The label for the current place is `--bg` text on `--text`, `--radius-sm`. It is not blue (4.5).
+- The label at the pointer is `--raised` with a full `--divider` outline.
+- Numbers are tabular. Years keep 20 px distance, dots 6 px. The focus ring goes around the whole rail.
 
 ---
 
@@ -341,6 +361,8 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 | Picker open | "Waiting for folder selection…" |
 | Scanning | "Scanning · 1,284 items found" |
 | Done | "12,450 items · 830 online only · 3 skipped" |
+| Dates not read yet | "Reading dates · 12,000 of 30,000" |
+| Dates failed | "Dates couldn't be read. Refresh to try again." |
 | Empty, scanning | "Scanning… no media found here yet" |
 | Empty, done | "No media found" |
 | Empty, direct only | "No media found in this folder" + **Include subfolders** |
@@ -348,6 +370,10 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 | Network folder | "Network folders aren't supported yet. Choose a folder on this PC or an attached drive." |
 | File unavailable | "This file is unavailable. It may have been moved or the drive disconnected." |
 | Video unsupported | "This browser cannot play this video" |
+| Video needs FFmpeg | "This browser cannot play this video. Install FFmpeg to watch it here." |
+| Video damaged | "This video can't be played. The file may be damaged." |
+| Video copy-protected | "This video is copy-protected and can't be played here." |
+| Sound without a picture | "This file has sound but no picture." |
 | Online only | "This file is stored online only. Make it available offline in OneDrive to view it." |
 | Other tab | "The folder was changed in another tab." + **Load it** |
 | Refresh restore | "Looking for Trips/Beach…" then, if gone, "The folder Trips/Beach no longer exists." |
@@ -359,7 +385,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 
 - Text contrast at least 4.5:1, focus rings and control borders at least 3:1 (section 4.4).
 - Every interactive element shows the focus ring on keyboard focus (`:focus-visible`), never removed.
-- Roles: tree `role="tree"`, grid `role="grid"` with roving tabindex, switch `role="switch"`, viewer is a native modal `<dialog>` with a polite live region (spec 9.3, 9.5, 10.1).
+- Roles: tree `role="tree"`, grid `role="grid"` with roving tabindex, switch `role="switch"`, date rail `role="slider"`, viewer is a native modal `<dialog>` with a polite live region (spec 9.3, 9.5, 10.1).
 - Information never relies on colour alone: skipped folders, online-only cards and errors all carry an icon and text.
 - Layout holds at 200% browser zoom: the grid drops to fewer columns and the toolbar wraps.
 - Windows High Contrast (`forced-colors: active`): rely on system colours, keep focus rings and selected rows visible with `outline` rather than background only. The switch uses `Highlight` and `ButtonText`, cards and banners get a thin frame on all sides.

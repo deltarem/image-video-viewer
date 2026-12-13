@@ -21,11 +21,16 @@ export {
 export { Folder16Regular } from "@fluentui/react-icons/headless/svg/folder";
 export { FolderArrowRight20Regular } from "@fluentui/react-icons/headless/svg/folder-arrow-right";
 export { FolderOpen16Regular } from "@fluentui/react-icons/headless/svg/folder-open";
+export { FullScreenMaximize20Regular } from "@fluentui/react-icons/headless/svg/full-screen-maximize";
+export { FullScreenMinimize20Regular } from "@fluentui/react-icons/headless/svg/full-screen-minimize";
 export { ImageMultiple32Regular } from "@fluentui/react-icons/headless/svg/image-multiple";
 export { ImageOff20Regular, ImageOff48Regular } from "@fluentui/react-icons/headless/svg/image-off";
 export { Info20Regular } from "@fluentui/react-icons/headless/svg/info";
 export { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-export { Play12Filled } from "@fluentui/react-icons/headless/svg/play";
+export { Pause20Filled } from "@fluentui/react-icons/headless/svg/pause";
+export { Play12Filled, Play20Filled } from "@fluentui/react-icons/headless/svg/play";
+export { Speaker220Regular } from "@fluentui/react-icons/headless/svg/speaker";
+export { SpeakerMute20Regular } from "@fluentui/react-icons/headless/svg/speaker-mute";
 export { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
 export { Video20Regular } from "@fluentui/react-icons/headless/svg/video";
 export { VideoOff48Regular } from "@fluentui/react-icons/headless/svg/video-off";

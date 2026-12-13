@@ -9,7 +9,13 @@ import {
 } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { ActiveRoot, FolderResponse, RefreshRequest, RefreshResponse } from "@/shared/api";
+import type {
+  ActiveRoot,
+  FolderResponse,
+  RefreshRequest,
+  RefreshResponse,
+  StatusResponse,
+} from "@/shared/api";
 import { Banner, Button, Switch } from "../ui/controls";
 import { apiGet, apiPost, errorMessage, isRootChanged } from "./api";
 import { Breadcrumbs } from "./Breadcrumbs";
@@ -21,7 +27,7 @@ import { announceRoot, useOutdated, type Outdated } from "./openRoot";
 import { markFolderSelected } from "./perf";
 import { ScanStatus, useScanStatus } from "./ScanStatus";
 import { sessionQuery, useSession } from "./session";
-import { FOLDER_SKIP_TOOLTIP } from "./text";
+import { FOLDER_SKIP_TOOLTIP, formatCount } from "./text";
 import { canRetry, usePickRoot, type PickRootState } from "./usePickRoot";
 import { Welcome } from "./Welcome";
 
@@ -38,6 +44,8 @@ export function MediaDashboard() {
   if (root === undefined && session.data) setRoot(session.data.activeRoot);
   // Starts on in every session and survives folder and root changes (spec 9.4).
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
+  // Off in every session: folders are how the archive is organised (spec 9.9).
+  const [sortByDate, setSortByDate] = useState(false);
   const outdated = useOutdated(root ?? null);
 
   const open = (next: ActiveRoot) => {
@@ -82,6 +90,8 @@ export function MediaDashboard() {
       picker={picker}
       includeSubfolders={includeSubfolders}
       setIncludeSubfolders={setIncludeSubfolders}
+      sortByDate={sortByDate}
+      setSortByDate={setSortByDate}
     />
   );
 }
@@ -114,6 +124,8 @@ function Dashboard({
   picker,
   includeSubfolders,
   setIncludeSubfolders,
+  sortByDate,
+  setSortByDate,
 }: {
   root: ActiveRoot;
   csrfToken: string;
@@ -123,6 +135,8 @@ function Dashboard({
   picker: PickRootState;
   includeSubfolders: boolean;
   setIncludeSubfolders: (value: boolean) => void;
+  sortByDate: boolean;
+  setSortByDate: (value: boolean) => void;
 }) {
   const [view, setView] = useState(() => viewOf(root));
   const { selectedId, restoring } = view;
@@ -229,6 +243,7 @@ function Dashboard({
             onChange={setIncludeSubfolders}
             label="Include subfolders"
           />
+          <Switch checked={sortByDate} onChange={setSortByDate} label="Sort by date" />
         </div>
         <div className={styles.statusArea}>
           {restoring !== null && scanning ? (
@@ -236,6 +251,7 @@ function Dashboard({
               Looking for {restoring}…
             </span>
           ) : null}
+          {sortByDate && status.data ? <DatesStatus status={status.data} /> : null}
           <ScanStatus key={`${root.rootId}:${root.generation}`} status={status.data} />
           <MoreMenu />
         </div>
@@ -335,13 +351,14 @@ function Dashboard({
           ) : status.data ? (
             // Not before the first status: a finished root must open in natural order at once.
             <MediaGrid
-              key={`${selectedId}:${includeSubfolders}`}
+              key={`${selectedId}:${includeSubfolders}:${sortByDate}`}
               rootId={root.rootId}
               generation={root.generation}
               folderId={selectedId}
               recursive={includeSubfolders}
               scanning={scanning}
               ranksReady={status.data.ranksReady}
+              byDate={sortByDate && status.data.datesState === "ready"}
               discoveredCount={status.data.discoveredCount}
               onIncludeSubfolders={() => setIncludeSubfolders(true)}
               onRefresh={onRefresh}
@@ -352,6 +369,18 @@ function Dashboard({
         </main>
       </div>
     </div>
+  );
+}
+
+/** Why the newest items are not first yet (spec 9.9). */
+function DatesStatus({ status }: { status: StatusResponse }) {
+  if (status.status !== "complete" || status.datesState === "ready") return null;
+  return (
+    <span className={styles.restoring}>
+      {status.datesState === "failed"
+        ? "Dates couldn't be read. Refresh to try again."
+        : `Reading dates · ${formatCount(status.datedCount)} of ${formatCount(status.discoveredCount)}`}
+    </span>
   );
 }
 

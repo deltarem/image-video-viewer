@@ -45,8 +45,8 @@ function pageOptions(s: MediaSelection, order: MediaOrder, page: number) {
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       fetchPage(s, order, `position=${page * PAGE_SIZE + 1}`, signal),
     gcTime: INACTIVE_MS,
-    // Natural order is final for this generation. Discovery order grows until the scan ends.
-    staleTime: order === "natural" ? Infinity : 0,
+    // Discovery order grows until the scan ends. The others are final for this generation.
+    staleTime: order === "discovery" ? 0 : Infinity,
   };
 }
 
@@ -99,25 +99,26 @@ export function useMediaPages(
 }
 
 /**
- * Finds an item's place in natural order and loads the pages around it, so the grid can switch
+ * Finds an item's place in another order and loads the pages around it, so the grid can switch
  * order without showing an empty screen (spec 9.6). Returns the item's new index.
  */
-export async function loadNaturalAround(
+export async function loadAround(
   queryClient: QueryClient,
   selection: MediaSelection,
+  order: MediaOrder,
   mediaId: string,
   pagesNear: (index: number) => number[],
   signal: AbortSignal,
 ): Promise<{ index: number; pages: number[] }> {
-  const page = await fetchPage(selection, "natural", `anchorId=${mediaId}`, signal);
+  const page = await fetchPage(selection, order, `anchorId=${mediaId}`, signal);
   queryClient.setQueryData(
-    pageKey(selection, "natural", Math.floor((page.firstPosition - 1) / PAGE_SIZE)),
+    pageKey(selection, order, Math.floor((page.firstPosition - 1) / PAGE_SIZE)),
     page,
   );
   const index = page.anchorPosition! - 1;
   const pages = pagesNear(index);
   await Promise.all(
-    pages.map((p) => queryClient.ensureQueryData(pageOptions(selection, "natural", p))),
+    pages.map((p) => queryClient.ensureQueryData(pageOptions(selection, order, p))),
   );
   return { index, pages };
 }

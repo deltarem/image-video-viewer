@@ -4,7 +4,8 @@
 import { opendir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { SkipReason } from "@/shared/api";
-import { mediaKind, extensionOf } from "@/shared/mediaTypes";
+import { detectFile } from "@/server/files/signature";
+import { extensionOf, isAmbiguous, mediaKind } from "@/shared/mediaTypes";
 import { nameKey, pathKey } from "@/shared/naturalKey";
 import { enqueueJob, isReachable } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
@@ -273,6 +274,8 @@ export async function runScan(
             stat(full, { bigint: true }),
             deps.isOnlineOnly(full),
           ]);
+          // Looking inside an online-only file would download it, so that stays out as well.
+          if (isAmbiguous(name) && (online || !(await detectFile(full)))) continue;
           media.push({
             id: newId("m"),
             folderId: task.folderId,

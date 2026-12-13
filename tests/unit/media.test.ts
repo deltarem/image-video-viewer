@@ -234,7 +234,7 @@ describe("media pages (U8)", () => {
     cat.db
       .prepare(
         `INSERT INTO media SELECT 'm_new', rootId, generation, folderId, 'new.jpg', nameKey, ext, kind,
-           sizeBytes, mtimeMs, fileDev, 'new', 16, NULL, NULL, NULL, availability, thumbnailState, NULL, NULL
+           sizeBytes, mtimeMs, fileDev, 'new', 16, NULL, NULL, NULL, NULL, NULL, availability, thumbnailState, NULL, NULL, NULL
          FROM media WHERE seq = 1`,
       )
       .run();

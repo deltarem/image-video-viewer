@@ -135,7 +135,7 @@ export function MediaCarouselDialog({
       void document.exitFullscreen();
       return;
     }
-    // The video's own controls use the arrow keys too (spec 10.4).
+    // Where the player has no use for an arrow key, as in the volume slider, the key is not ours.
     if ((e.target as HTMLElement).closest("video, input, select, textarea")) return;
     if (keys.current?.onKey(e.key)) e.preventDefault();
     else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

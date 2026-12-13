@@ -2,6 +2,7 @@
 import { opendir } from "node:fs/promises";
 import type {
   ActiveRoot,
+  DatesState,
   RefreshResponse,
   ScanStatus,
   SkippedEntry,
@@ -26,6 +27,8 @@ export type RootRow = {
   skippedCount: number;
   onlineOnlyCount: number;
   ranksReady: number;
+  datesState: DatesState;
+  datedCount: number;
   restorePath: string | null;
   restoreFolderId: string | null;
 };
@@ -76,13 +79,13 @@ export function enqueueJob(
   db: Db,
   rootId: string,
   generation: number,
-  type: "scan" | "purge" | "rank",
+  type: "scan" | "purge" | "rank" | "dates",
   priority: number,
 ): void {
   db.prepare(
-    `INSERT INTO jobs (rootId, generation, mediaId, type, priority, state, updatedAtMs)
-     VALUES (?, ?, NULL, ?, ?, 'queued', ?)`,
-  ).run(rootId, generation, type, priority, Date.now());
+    `INSERT INTO jobs (rootId, generation, mediaId, type, lane, priority, state, updatedAtMs)
+     VALUES (?, ?, NULL, ?, ?, ?, 'queued', ?)`,
+  ).run(rootId, generation, type, type === "dates" ? "dates" : "control", priority, Date.now());
 }
 
 /** Spec 5.3: one transaction that switches the session to a new root and retires the old one. */
@@ -128,6 +131,7 @@ export function startGeneration(
   db.prepare(
     `UPDATE roots SET activeGeneration = ?, status = 'scanning', failureCode = NULL, discoveredCount = 0,
        skippedCount = 0, onlineOnlyCount = 0, ranksReady = 0, restoreFolderId = NULL,
+       datesState = 'pending', datedCount = 0,
        scanStartedAtMs = ?, scanCompletedAtMs = NULL WHERE id = ?`,
   ).run(generation, now, root.id);
   db.prepare(
@@ -303,6 +307,8 @@ export function scanStatus(db: Db, session: SessionRow, rootId: string): StatusR
     discoveredCount: root.discoveredCount,
     onlineOnlyCount: root.onlineOnlyCount,
     ranksReady: root.ranksReady === 1,
+    datesState: root.datesState,
+    datedCount: root.datedCount,
     restoreFolderId: root.restoreFolderId,
     workerAvailable: workerAvailable(db),
     skipped: { count: root.skippedCount, entries },

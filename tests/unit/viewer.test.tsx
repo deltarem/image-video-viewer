@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The viewer (spec 10): C4 edges and wording, C5 late answers, C6 arrow keys, messages and release.
+// The viewer (spec 10): C4 edges and wording, C5 late answers, C6 arrow keys, C9 video controls, messages and release.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   type MediaCarouselDialogProps,
 } from "@/features/viewer/MediaCarouselDialog";
 import type { MediaItem, MediaPageResponse } from "@/shared/api";
+import type { PlaybackResponse, VideoInfo } from "@/shared/playback";
 import { fakeLayout, fakeViewerElements, media } from "../support/jsdomLayout";
 
 let total: number;
@@ -16,6 +17,18 @@ let kinds: Record<number, Partial<MediaItem>>;
 let pageReply: (page: number) => Promise<void> | undefined;
 let contentStatus: number;
 let requests: string[];
+/** What the server says is inside a video (spec 10.4). */
+let playback: PlaybackResponse | Response;
+const info = (over: Partial<VideoInfo> = {}): VideoInfo => ({
+  container: "mov,mp4,m4a,3gp,3g2,mj2",
+  videoCodec: "h264",
+  audioCodec: "aac",
+  width: 640,
+  height: 360,
+  durationMs: 10_000,
+  protected: false,
+  ...over,
+});
 
 /** The item at a one-based position, which is also its number. */
 const itemAt = (position: number): MediaItem => ({
@@ -47,13 +60,23 @@ function page(first: number): MediaPageResponse {
   };
 }
 
+let canPlay: (type: string) => string;
+let frameReply: () => Response;
+const source = () => document.querySelector("video")?.getAttribute("src");
+
 beforeAll(() => {
+  HTMLMediaElement.prototype.canPlayType = ((type: string) =>
+    canPlay(type)) as typeof HTMLMediaElement.prototype.canPlayType;
   fakeLayout(1000, 700);
   fakeViewerElements({ width: 4000, height: 3000 });
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
     if (url.pathname.endsWith("/content")) return new Response(null, { status: contentStatus });
+    if (url.pathname.endsWith("/playback"))
+      return playback instanceof Response ? playback : Response.json(playback);
+    if (url.pathname.endsWith("/frame")) return frameReply();
+    if (url.pathname.endsWith("/stream")) return new Response(null, { status: 204 });
     if (url.pathname === "/api/session/viewer") return new Response(null, { status: 204 });
     const first = Number(url.searchParams.get("position"));
     await pageReply(Math.floor(first / 100));
@@ -66,6 +89,9 @@ beforeEach(() => {
   pageReply = () => undefined;
   contentStatus = 200;
   requests = [];
+  playback = { info: info(), tools: true };
+  canPlay = () => "probably";
+  frameReply = () => new Response(new Blob(["x"]));
   media.calls = [];
 });
 afterEach(() => {
@@ -228,6 +254,111 @@ describe("arrow keys (C6)", () => {
   });
 });
 
+describe("video controls (C9)", () => {
+  /** Opens a video of 100 seconds that is ready to play. The bar is 1000 pixels wide. */
+  async function openVideo() {
+    kinds[5] = { name: "5.mp4", kind: "video" };
+    open(5);
+    await waitFor(() => expect(source()).toBe("/api/media/m_5/content"));
+    const video = document.querySelector("video")!;
+    const state = { paused: true };
+    Object.defineProperties(video, {
+      videoWidth: { get: () => 1920 },
+      videoHeight: { get: () => 1080 },
+      duration: { get: () => 100 },
+      currentTime: { value: 0, writable: true },
+      paused: { get: () => state.paused },
+    });
+    fireEvent.loadedMetadata(video);
+    return { video, state };
+  }
+  const slider = (name: string) => screen.getByRole<HTMLInputElement>("slider", { name });
+  const bar = () => slider("Seek").closest("[class*=seek]")!;
+  const preview = () => document.querySelector("[data-picture], [class*=preview][aria-hidden]");
+
+  it("cannot be used before the video is ready", () => {
+    kinds[5] = { name: "5.mp4", kind: "video" };
+    open(5);
+    expect(button("Play").disabled).toBe(true);
+    expect(slider("Seek").disabled).toBe(true);
+  });
+
+  it("plays, pauses and shows the time", async () => {
+    const { video, state } = await openVideo();
+    expect(screen.getByText("0:00 / 1:40")).toBeTruthy();
+    fireEvent.click(button("Play"));
+    expect(media.calls.at(-1)).toBe("play");
+    state.paused = false;
+    video.currentTime = 61.9;
+    fireEvent.play(video);
+    expect(screen.getByText("1:01 / 1:40")).toBeTruthy();
+    expect(slider("Seek").getAttribute("aria-valuetext")).toBe("1:01 of 1:40");
+    fireEvent.click(video);
+    expect(media.calls.at(-1)).toBe("pause");
+  });
+
+  it("jumps when the knob is let go, not on the way", async () => {
+    const { video } = await openVideo();
+    const seek = slider("Seek");
+    for (const value of [20, 40, 60]) fireEvent.input(seek, { target: { value } });
+    expect(video.currentTime).toBe(0);
+    expect(preview()?.textContent).toBe("1:00");
+    seek.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(video.currentTime).toBe(60);
+  });
+
+  it("shows the picture and the time under the pointer", async () => {
+    await openVideo();
+    expect(preview()).toBeNull();
+    fireEvent.pointerMove(bar(), { clientX: 425 });
+    expect(preview()?.textContent).toBe("0:42");
+    await waitFor(() => expect(requests).toContain("GET /api/media/m_5/frame"));
+    await waitFor(() => expect(preview()?.querySelector("img")?.src).toMatch(/^blob:/));
+    fireEvent.pointerLeave(bar());
+    expect(preview()).toBeNull();
+  });
+
+  it("shows only the time without FFmpeg", async () => {
+    frameReply = () =>
+      Response.json({ error: { code: "video_tools_unavailable" } }, { status: 422 });
+    await openVideo();
+    fireEvent.pointerMove(bar(), { clientX: 425 });
+    await waitFor(() => expect(preview()?.getAttribute("data-picture")).toBeNull());
+    expect(preview()?.textContent).toBe("0:42");
+    expect(preview()?.querySelector("img")).toBeNull();
+  });
+
+  it("uses the keys while the focus is in the player", async () => {
+    const { video } = await openVideo();
+    video.currentTime = 50;
+    press("ArrowRight", video);
+    expect(video.currentTime).toBe(55);
+    press("ArrowLeft", button("Play"));
+    press("ArrowLeft", slider("Seek"));
+    expect(video.currentTime).toBe(45);
+    press("ArrowDown", video);
+    expect(video.volume).toBeCloseTo(0.9);
+    press(" ", video);
+    expect(media.calls.at(-1)).toBe("play");
+    // The volume slider moves by itself, and no key changes the slide from here.
+    press("ArrowRight", slider("Volume"));
+    expect(video.currentTime).toBe(45);
+    expect(heading()).toBe("5.mp4");
+    press("ArrowRight", button("Close"));
+    await waitFor(() => expect(heading()).toBe("6.jpg"));
+  });
+
+  it("turns the sound off and on", async () => {
+    const { video } = await openVideo();
+    fireEvent.click(button("Mute"));
+    expect(video.muted).toBe(true);
+    fireEvent.volumeChange(video);
+    expect(slider("Volume").value).toBe("0");
+    fireEvent.input(slider("Volume"), { target: { value: 0.5 } });
+    expect([video.muted, video.volume]).toEqual([false, 0.5]);
+  });
+});
+
 describe("files that cannot be shown (spec 10.8)", () => {
   it.each([
     [415, "This browser cannot play this video"],
@@ -235,8 +366,9 @@ describe("files that cannot be shown (spec 10.8)", () => {
   ])("explains a video error with status %i", async (status, text) => {
     kinds[5] = { kind: "video" };
     contentStatus = status;
+    playback = { info: info({ durationMs: null }), tools: true };
     open(5);
-    await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
+    await waitFor(() => expect(source()).toBe("/api/media/m_5/content"));
     fireEvent.error(document.querySelector("video")!);
     expect((await screen.findByRole("alert")).textContent).toContain(text);
     expect(document.querySelector("video")).toBeNull();
@@ -244,10 +376,70 @@ describe("files that cannot be shown (spec 10.8)", () => {
     expect(enabled()).toEqual([true, true]);
   });
 
-  it("does not leave the sound of a video without a picture playing", async () => {
+  it.each([
+    ["copy-protected", { info: info({ protected: true }), tools: true }, /copy-protected/],
+    [
+      "without a picture",
+      { info: info({ videoCodec: null }), tools: true },
+      /sound but no picture/,
+    ],
+    [
+      "gone",
+      Response.json({ error: { code: "file_unavailable" } }, { status: 404 }),
+      /unavailable/,
+    ],
+    [
+      "online only",
+      Response.json({ error: { code: "online_only" } }, { status: 422 }),
+      /online only/,
+    ],
+    [
+      "no video at all",
+      Response.json({ error: { code: "unsupported_media" } }, { status: 415 }),
+      /damaged/,
+    ],
+  ])("does not try to play a file that is %s", async (_what, reply, text) => {
+    kinds[5] = { kind: "video" };
+    playback = reply;
+    open(5);
+    expect((await screen.findByRole("alert")).textContent).toMatch(text);
+    expect(requests.filter((r) => r.includes("/content") || r.includes("/stream"))).toEqual([]);
+  });
+
+  it("converts what the browser cannot play, and stops that on leaving", async () => {
+    kinds[5] = { name: "5.avi", kind: "video" };
+    playback = { info: info({ container: "avi" }), tools: true };
+    open(5);
+    await waitFor(() => expect(source()).toBe("/api/media/m_5/stream/index.m3u8"));
+    expect(requests).not.toContain("DELETE /api/media/m_5/stream");
+    press("ArrowRight", button("Close"));
+    await waitFor(() => expect(requests).toContain("DELETE /api/media/m_5/stream"));
+  });
+
+  it("converts when the original does not play after all, then gives up", async () => {
     kinds[5] = { kind: "video" };
     open(5);
-    await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
+    await waitFor(() => expect(source()).toBe("/api/media/m_5/content"));
+    fireEvent.loadedMetadata(document.querySelector("video")!); // videoWidth is 0 in jsdom
+    expect(source()).toBe("/api/media/m_5/stream/index.m3u8");
+    fireEvent.error(document.querySelector("video")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("may be damaged");
+  });
+
+  it("says what is missing without FFmpeg", async () => {
+    kinds[5] = { kind: "video" };
+    playback = { info: null, tools: false };
+    open(5);
+    await waitFor(() => expect(source()).toBe("/api/media/m_5/content"));
+    fireEvent.error(document.querySelector("video")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("Install FFmpeg");
+  });
+
+  it("does not leave the sound of a video without a picture playing", async () => {
+    kinds[5] = { kind: "video" };
+    playback = { info: info({ durationMs: null }), tools: true };
+    open(5);
+    await waitFor(() => expect(source()).toBe("/api/media/m_5/content"));
     fireEvent.loadedMetadata(document.querySelector("video")!); // videoWidth is 0 in jsdom
     expect((await screen.findByRole("alert")).textContent).toBe(
       "This browser cannot play this video",

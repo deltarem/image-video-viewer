@@ -5,7 +5,9 @@ import { FileError, openOriginal, type CatalogueFile } from "@/server/files/open
 import type { Db } from "@/server/db/open";
 import { thumbKey, type ThumbCache } from "@/server/thumbs/cache";
 import type { MediaKind } from "@/shared/mediaTypes";
-import { imageThumbnail, probeDuration, videoThumbnail, type VideoTools } from "./generate";
+import { probeVideo, type VideoProbe } from "@/server/playback/probe";
+import type { VideoTools } from "@/server/tools";
+import { imageThumbnail, videoThumbnail } from "./generate";
 import { finishJob, retryJob, type JobRow } from "./jobs";
 
 export type ThumbnailDeps = {
@@ -26,13 +28,22 @@ const ACTIVE_CHECK_MS = 250;
 const ROOT_LOST_MS = 5000;
 
 type Result =
-  | { outcome: "ready"; key: string; mime: string; durationMs: number | null }
-  | { outcome: "failed"; error: string; durationMs?: number | null }
+  | {
+      outcome: "ready";
+      key: string;
+      mime: string;
+      durationMs: number | null;
+      probe?: VideoProbe;
+    }
+  | { outcome: "failed"; error: string; probe?: VideoProbe }
   | { outcome: "unavailable" | "online_only" };
+
+const probeJson = (probe: VideoProbe | undefined) => (probe ? JSON.stringify(probe) : null);
 
 async function produce(deps: ThumbnailDeps, target: Target, signal: AbortSignal): Promise<Result> {
   if (target.kind === "video" && !deps.videoTools) return { outcome: "unavailable" };
   let durationMs = target.durationMs;
+  let probe: VideoProbe | undefined;
   let opened;
   try {
     opened = await openOriginal(target, deps.isOnlineOnly);
@@ -54,13 +65,16 @@ async function produce(deps: ThumbnailDeps, target: Target, signal: AbortSignal)
       data = await imageThumbnail(opened.handle, target.sizeBytes);
     } else {
       const tools = deps.videoTools!;
-      durationMs = await probeDuration(tools.ffprobe, opened.path, signal);
+      probe = await probeVideo(tools.ffprobe, opened, target.sizeBytes, signal);
+      if (probe.protected) return { outcome: "failed", error: "protected", probe };
+      if (!probe.videoCodec) return { outcome: "failed", error: "no_picture", probe };
+      durationMs = probe.durationMs;
       data = await videoThumbnail(tools, opened.path, durationMs, signal);
     }
     await deps.cache.write(key, data, durationMs);
-    return { outcome: "ready", key, mime, durationMs };
+    return { outcome: "ready", key, mime, durationMs, probe };
   } catch {
-    return { outcome: "failed", error: "thumbnail_failed", durationMs };
+    return { outcome: "failed", error: "thumbnail_failed", probe };
   } finally {
     await opened.handle.close().catch(() => {});
   }
@@ -118,15 +132,15 @@ export async function runThumbnail(deps: ThumbnailDeps, job: JobRow): Promise<Th
         case "ready":
           db.prepare(
             `UPDATE media SET thumbnailState = 'ready', thumbKey = ?, detectedMime = ?,
-               durationMs = ? WHERE id = ?`,
-          ).run(result.key, result.mime, result.durationMs, job.mediaId);
+               durationMs = ?, probe = coalesce(?, probe) WHERE id = ?`,
+          ).run(result.key, result.mime, result.durationMs, probeJson(result.probe), job.mediaId);
           finishJob(db, job.id, "done");
           break;
         case "failed":
           db.prepare(
-            `UPDATE media SET thumbnailState = 'failed', durationMs = coalesce(?, durationMs)
-             WHERE id = ?`,
-          ).run(result.durationMs ?? null, job.mediaId);
+            `UPDATE media SET thumbnailState = 'failed', durationMs = coalesce(?, durationMs),
+               probe = coalesce(?, probe) WHERE id = ?`,
+          ).run(result.probe?.durationMs ?? null, probeJson(result.probe), job.mediaId);
           finishJob(db, job.id, "failed", result.error);
           break;
         case "unavailable":

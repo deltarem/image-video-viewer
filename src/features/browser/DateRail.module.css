@@ -1,0 +1,87 @@
+/* Date rail (brand 8.6). */
+.rail {
+  position: relative;
+  width: 72px;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.rail:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
+}
+
+.track {
+  position: absolute;
+  inset: 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.year,
+.dot,
+.current,
+.preview {
+  position: absolute;
+  right: 12px;
+  transform: translateY(-50%);
+}
+
+.year {
+  padding: 2px 0;
+  color: var(--text-2);
+}
+
+.year:hover {
+  color: var(--text);
+}
+
+.dot {
+  right: 24px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Both sit on top of the years, so they need a background of their own. */
+.current,
+.preview {
+  right: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.current {
+  z-index: 1;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.preview {
+  z-index: 2;
+  border: 1px solid var(--divider);
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* Windows High Contrast removes the backgrounds. */
+@media (forced-colors: active) {
+  .current,
+  .preview {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .dot {
+    background: CanvasText;
+  }
+}

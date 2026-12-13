@@ -24,6 +24,7 @@
     "check:session": "tsx tests/checks/session.mts",
     "fixtures:basic": "tsx tests/fixtures/make-basic.ts",
     "fixtures:edge": "tsx tests/fixtures/make-edge.ts",
+    "fixtures:formats": "tsx tests/fixtures/make-formats.ts",
     "fixtures:large": "tsx tests/fixtures/make-large.ts"
   },
   "dependencies": {

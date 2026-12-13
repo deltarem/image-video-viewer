@@ -18,7 +18,7 @@ The proposed first release targets one person using a Windows PC. The browser an
 
 | Area | Behaviour |
 | --- | --- |
-| Toolbar | Show the selected folder breadcrumb, **Change root**, **Refresh** and **Include subfolders**. Make breadcrumb segments selectable. |
+| Toolbar | Show the selected folder breadcrumb, **Change root**, **Refresh**, **Include subfolders** and **Sort by date**. Make breadcrumb segments selectable. |
 | Left panel | Show the root and nested folders, including empty folders. Expand or collapse a branch with its arrow. Select a folder by its name. Highlight the current selection. |
 | Right panel | Show a scrollable grid of image and video thumbnails. Keep the folder tree visible while scrolling. Adapt the number of columns to the available width. |
 | Thumbnail | Preserve aspect ratio. Show filename and a video badge with duration when known. In recursive mode show the relative parent folder to distinguish duplicate names. |
@@ -35,6 +35,8 @@ For example, suppose the root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beac
 | Trips | Off | The movie only |
 | Root | Off | The cover photo only |
 
+**Sort by date** starts off. With it on, the same selection is shown from the newest to the oldest item, in the grid and in the carousel. Years along the right edge, with a dot for each month, show where in time the grid is. Click or drag there to jump to a date. The date is the one stored in the photo or video when it was taken, and otherwise the modified date of the file. Reading the dates must not delay the scan or the first previews.
+
 Use natural filename ordering within each folder so that 2.jpg comes before 10.jpg. Group by relative folder path after scanning. Keep the visible item anchored if the grid reorders.
 
 ## Media carousel
@@ -44,7 +46,7 @@ Click any image or video thumbnail, or focus it and press Enter, to open a modal
 - Use **Previous** and **Next** or the left and right arrow keys to move through the entire current selection, including items outside the loaded grid page. Respect folder scope, subfolder settings and grid order. Never intercept keys used by video or zoom controls.
 - Show a position such as **100 of 12,450**. Next should open item 101 even if the grid has loaded only 100 cards. Disable Previous at the start and Next at the end. Disable both for a single item.
 - During a scan, keep discovery order and append newly found items. Label the count **100 of 145 found so far**. Enable Next as more items arrive. If scanning finishes, defer reordering until the dialog closes.
-- Fit photos within the dialog. Support zoom, pan and reset. Reset zoom on each slide. Show video posters with play, pause, seek, volume and fullscreen controls. Start playback on request. Stop audio and video immediately on navigation or close.
+- Fit photos within the dialog. Support zoom, pan and reset. Reset zoom on each slide. Show video posters with play, pause, seek, volume and fullscreen controls. While the pointer is over the seek bar, show a small picture of that moment with its time. Start playback on request. Stop audio and video immediately on navigation or close.
 - Keep navigation available while media loads or if a file fails. Rapid navigation must always settle on the last requested item.
 - Keep keyboard focus inside the dialog and announce slide changes to screen readers. **Close** or Escape returns to the original card and scroll position. In fullscreen, the first Escape exits fullscreen. If the grid has reordered, keep the original card in view.
 
@@ -65,7 +67,7 @@ Measure full-resolution image loading and video startup separately. A slow drive
 
 ## Media and recovery
 
-Target JPEG, PNG, WebP and GIF images, plus MP4, WebM and MOV videos. Show a still thumbnail for animated files. Playback depends on the browser and the codecs inside each file. Keep a video card visible even if only its thumbnail can be decoded.
+Target JPEG, PNG, WebP and GIF images, plus videos in MP4, QuickTime, WebM, Matroska, MXF, AVCHD and MPEG-TS, 3GP, AVI, Windows Media, MPEG, Flash and Ogg files. [formats.md](./formats.md) says what is supported and what has been checked. Show a still thumbnail for animated files. Play a video as it is if the browser can, and otherwise convert it while it is watched, without changing the original or saving a copy. Keep a video card visible even if only its thumbnail can be decoded.
 
 | Situation | Expected response |
 | --- | --- |
@@ -73,7 +75,7 @@ Target JPEG, PNG, WebP and GIF images, plus MP4, WebM and MOV videos. Show a sti
 | Root cannot be opened | Explain the problem and keep the previous root active. Offer retry or another folder. |
 | Subfolder is inaccessible | Continue scanning other folders and report the skipped location relative to the root. |
 | Thumbnail fails | Keep a labelled placeholder and let the user try opening the original. |
-| Video cannot play | Show **This browser cannot play this video** and keep navigation available. |
+| Video cannot play, even converted | Say why, as far as it is known: FFmpeg missing, damaged, copy-protected, or sound only. Keep navigation available. |
 | File moved or drive disconnected | Explain that the file is unavailable. Offer refresh or a new root. |
 
 Refresh rescans the current root and restores the selected folder if it still exists. A successful root change clears the previous tree, grid and viewer. A new application session begins with the picker button.
@@ -90,4 +92,4 @@ Refresh rescans the current root and restores the selected folder if it still ex
 
 ## Outside the first release
 
-Editing, renaming, moving, deleting, cloud synchronisation, remote access, automatic video conversion and background monitoring of filesystem changes are deferred. Use **Refresh** to discover changes.
+Editing, renaming, moving, deleting, cloud synchronisation, remote access, saving converted videos, playing copy-protected files and background monitoring of filesystem changes are deferred. Use **Refresh** to discover changes.

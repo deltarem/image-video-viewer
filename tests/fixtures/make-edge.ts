@@ -171,13 +171,18 @@ export async function makeEdgeFixture(base: string): Promise<EdgeManifest> {
   // Files the scanner must ignore.
   await writeFileEnsured(path.join(root, "ignored/readme.txt"), "not media\n");
   await writeFileEnsured(path.join(root, "ignored/raw.CR2"), Buffer.from("not supported"));
-  await writeFileEnsured(path.join(root, "ignored/clip.avi"), Buffer.from("not supported"));
+  await writeFileEnsured(path.join(root, "ignored/photo.heic"), Buffer.from("not supported"));
   // What macOS leaves next to a photo on a drive it did not format.
   await writeFileEnsured(
     path.join(root, "ignored/._photo.jpg"),
     Buffer.concat([Buffer.from("0005160700020000", "hex"), Buffer.alloc(4088)]),
   );
-  ignored.push("ignored/readme.txt", "ignored/raw.CR2", "ignored/clip.avi", "ignored/._photo.jpg");
+  ignored.push(
+    "ignored/readme.txt",
+    "ignored/raw.CR2",
+    "ignored/photo.heic",
+    "ignored/._photo.jpg",
+  );
 
   // A path longer than 260 characters.
   let longPath = false;

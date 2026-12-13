@@ -20,7 +20,7 @@ export const MAX_PAGE_SIZE = 250;
 export const MediaQuery = z
   .object({
     recursive: flag,
-    order: z.enum(["discovery", "natural"]),
+    order: z.enum(["discovery", "natural", "date"]),
     cursor: z.string().min(1).max(1000).optional(),
     anchorId: MediaId.optional(),
     position: wholeNumber.pipe(z.number().min(1)).optional(),
@@ -30,10 +30,27 @@ export const MediaQuery = z
   .refine((q) => [q.cursor, q.anchorId, q.position].filter((v) => v !== undefined).length <= 1)
   .refine((q) => q.position === undefined || (q.position - 1) % q.limit === 0);
 
+/** Query string of GET /api/folders/{id}/timeline (spec 8.5). */
+export const TimelineQuery = z.object({ recursive: flag }).strict();
+
 /** Query string of GET /api/media/{id}/thumbnail (spec 8.2). */
 export const ThumbnailQuery = z
   .object({ priority: z.enum(["active", "neighbour", "visible"]).default("visible") })
   .strict();
+
+/** Query string of GET /api/media/{id}/frame: full seconds from the start (spec 12.4). */
+export const FrameQuery = z
+  .object({ at: wholeNumber.pipe(z.number().min(0).max(999_999)) })
+  .strict();
+
+/** Last part of GET /api/media/{id}/stream/...: the playlist or the number of a segment. */
+export const StreamPart = z.union([
+  z.literal("index.m3u8"),
+  z
+    .string()
+    .regex(/^\d{1,6}\.ts$/)
+    .transform((part) => parseInt(part, 10)),
+]);
 
 export const ViewerBody = z.object({ open: z.boolean() }).strict();
 

@@ -187,6 +187,29 @@
   object-fit: contain;
 }
 
+.video:focus {
+  outline: none;
+}
+
+/* A video with its controls. Only in full screen does it have a size of its own. */
+.player:fullscreen {
+  background: var(--viewer-stage);
+}
+
+.player:fullscreen .slide,
+.player:fullscreen .videoBox {
+  inset: 0;
+}
+
+/* Nobody is moving the pointer. The controls keep the focus if they have it. */
+.player[data-idle] {
+  cursor: none;
+}
+
+.player[data-idle] [role="group"] {
+  opacity: 0;
+}
+
 .loading {
   position: absolute;
   top: 50%;

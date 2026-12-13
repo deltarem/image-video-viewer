@@ -33,6 +33,8 @@ export function useScanStatus(rootId: string, generation: number, enabled: boole
     // Timers rest while the tab is hidden, so look again as soon as it is shown.
     refetchOnWindowFocus: "always",
     refetchInterval: ({ state: { data } }) => {
+      // Sorting by date may be waiting for the last dates.
+      if (data?.status === "complete" && data.datesState === "pending") return 1000;
       if (data && data.status !== "scanning") return IDLE_MS;
       const started = data && data.discoveredCount > 0;
       return started ? 1000 : FIRST_ITEMS_MS;

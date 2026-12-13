@@ -6,8 +6,10 @@ import { labelledImage } from "../fixtures/common";
 import { keepAwake } from "../support/keepAwake";
 import { makeBasicFixture } from "../fixtures/make-basic";
 import { makeEdgeFixture, removeEdgeFixture } from "../fixtures/make-edge";
+import { makeFormatsFixture } from "../fixtures/make-formats";
 import {
   BIG_FILE_COUNT,
+  DATED_YEARS,
   E2E_DATA_DIR,
   E2E_FIXTURES_DIR,
   E2E_FIXTURES_JSON,
@@ -75,6 +77,8 @@ export default async function globalSetup() {
     path.join(viewerRoot, "d sideways.jpg"),
     await sharp(photo).withMetadata({ orientation: 6 }).toBuffer(),
   );
+  const formatsRoot = path.join(E2E_FIXTURES_DIR, "formats");
+  await makeFormatsFixture(formatsRoot);
   const onlineOnlyRoot = path.join(E2E_FIXTURES_DIR, "online-only");
   await mkdir(onlineOnlyRoot, { recursive: true });
   for (const name of ["cloud.jpg", "local.jpg"])
@@ -83,6 +87,18 @@ export default async function globalSetup() {
     "+O",
     path.join(onlineOnlyRoot, "cloud.jpg"),
   ]);
+  const datedRoot = path.join(E2E_FIXTURES_DIR, "dated");
+  const plain = sharp(await labelledImage("dated", { width: 160, height: 120 }));
+  for (const year of DATED_YEARS) {
+    const dir = path.join(datedRoot, year % 2 ? "odd" : "even");
+    await mkdir(dir, { recursive: true });
+    for (const month of ["06", "12"])
+      for (let i = 1; i <= 12; i++)
+        await plain
+          .clone()
+          .withExif({ IFD2: { DateTimeOriginal: `${year}:${month}:${10 + i} 12:00:00` } })
+          .toFile(path.join(dir, `${year}-${month} photo ${i}.jpg`));
+  }
   const fixtures: E2EFixtures = {
     basicRoot: basic.root,
     edgeBase: path.join(E2E_FIXTURES_DIR, "edge"),
@@ -91,7 +107,9 @@ export default async function globalSetup() {
     wideRoot,
     bigRoot,
     viewerRoot,
+    formatsRoot,
     onlineOnlyRoot,
+    datedRoot,
   };
   await writeFile(E2E_FIXTURES_JSON, JSON.stringify(fixtures, null, 2));
 

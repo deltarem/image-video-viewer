@@ -91,7 +91,8 @@ test("E8: says what it is looking for, and stops when another folder is chosen",
   await page.screenshot({ path: testInfo.outputPath("looking-for.png") });
   await selectFolder(page, "year 2001");
   await expect(banner(page)).not.toContainText("Looking for");
-  await page.unroute("**/status");
+  // Waits for an answer that is still on its way through the handler.
+  await page.unrouteAll({ behavior: "wait" });
   await expect(banner(page)).not.toContainText("Scanning", { timeout: 90_000 });
   await expect(currentCrumb(page)).toHaveText("year 2001");
 });
@@ -158,12 +159,13 @@ test("E9: a root that disappears shows a banner, and works again when it is back
 test("clearing the thumbnail cache during a scan makes the cards load again", async ({
   page,
 }, testInfo) => {
+  await chooseRoot(page, fixtures().basicRoot);
+  await changeRoot(page, fixtures().bigRoot);
+  // From here on: a status question about the first root may still get its 409.
   const failed: string[] = [];
   page.on("response", (res) => {
     if (res.status() >= 400) failed.push(`${res.status()} ${new URL(res.url()).pathname}`);
   });
-  await chooseRoot(page, fixtures().basicRoot);
-  await changeRoot(page, fixtures().bigRoot);
   await expect(page.locator("[data-state=ready]").nth(5)).toBeVisible();
   await expect(banner(page)).toContainText("Scanning");
 

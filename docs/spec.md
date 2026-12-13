@@ -12,14 +12,15 @@ Requirement keywords: **MUST** is required for the first release, **SHOULD** is 
 
 - One person, one Windows 11 PC, browser and app on the same machine.
 - Choose a root folder, scan it and its subfolders, browse a folder tree and a thumbnail grid, and view items in a modal carousel.
-- Formats: JPEG, PNG, WebP, GIF images; MP4, WebM, MOV videos.
+- Formats: JPEG, PNG, WebP, GIF images; videos in MP4, QuickTime, WebM, Matroska, MXF, MPEG-TS, 3GP, AVI, Windows Media, MPEG, Flash and Ogg files. [formats.md](./formats.md) lists codecs, support and limits.
+- Videos the browser cannot play are converted while they are watched, if FFmpeg is installed (12.3).
 - Collections of 30,000+ items with interactive use while scanning.
 - Originals are read-only. Everything works offline.
 - OneDrive (and other cloud) online-only files are listed but never downloaded (section 6.7).
 
 ### 1.2 Out of scope
 
-Editing, renaming, moving, deleting, cloud sync, remote access, video transcoding, filesystem watching (use **Refresh**), other operating systems (kept possible through the `FolderPicker` interface), formats beyond those listed (HEIC, RAW, AVI, MKV and so on).
+Editing, renaming, moving, deleting, cloud sync, remote access, saving converted videos, playing copy-protected files, filesystem watching (use **Refresh**), other operating systems (kept possible through the `FolderPicker` interface), formats beyond those listed (HEIC, RAW and so on).
 
 ### 1.3 Target environment
 
@@ -28,7 +29,7 @@ Editing, renaming, moving, deleting, cloud sync, remote access, video transcodin
 | OS | Windows 11, signed-in interactive user |
 | Browser **[Decision]** | Current stable Microsoft Edge and Google Chrome. Firefox is best-effort and not part of release checks. |
 | Runtime | Node.js active LTS at build time, pinned in `package.json` `engines` and the lockfile |
-| External tools | FFmpeg and FFprobe, located through `FFMPEG_PATH` / `FFPROBE_PATH` or `PATH`. Optional: the app degrades without them (see 10.4). |
+| External tools | FFmpeg and FFprobe, located through `FFMPEG_PATH` / `FFPROBE_PATH` or `PATH`. Optional: without them there are no video previews, and only videos the browser plays by itself can be watched (10.8, 11.4). |
 | Network | None required. No CDN fonts, analytics or telemetry. Set `NEXT_TELEMETRY_DISABLED=1` in the launcher. |
 
 ---
@@ -55,6 +56,7 @@ Editing, renaming, moving, deleting, cloud sync, remote access, video transcodin
 ```
 Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node runtime)
                                               |  read/write          \
+                                              |                        > FFprobe, and FFmpeg for the video being watched (12.3)
                                               v                        > PowerShell folder picker (spawned per request)
                                          SQLite catalogue (WAL)
                                               ^
@@ -99,7 +101,10 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 | `src/app/api/` | Route handlers (section 8) |
 | `src/features/browser/` | `App`, `MediaDashboard`, `Welcome` with `usePickRoot`, `FolderTree`, `Breadcrumbs`, `ScanStatus`, `MoreMenu`, `MediaGrid`, `MediaCard`; which root is open in this and other tabs (`openRoot.ts`) |
 | `src/features/ui/` | Shared controls: buttons, switch, banner, spinner (brand 9), and the icons (`icons.ts`) |
-| `src/features/viewer/` | `MediaCarouselDialog`, `useCarousel`, `ImageViewer`, `VideoPlayer` |
+| `src/features/viewer/` | `MediaCarouselDialog`, `useCarousel`, `ImageViewer`, `VideoSlide`, and how a video is played (`playbackPlan.ts`) |
+| `src/server/playback/` | What is inside a video (`probe.ts`), and converting it (`conversion.ts`, `tsSegments.ts`) |
+| `src/server/tools.ts` | Finds FFmpeg and FFprobe |
+| `src/shared/mediaTypes.ts`, `src/shared/playback.ts` | The one list of formats and extensions, and which codecs the browser is asked about |
 | `src/server/` | Session and CSRF (`http/guard.ts`), host checks, path validation (`paths.ts`, `roots/validate.ts` with `isSupportedLocation`), catalogue queries (`catalogue/`), schema (`db/schema.ts`), folder picker (`picker/`), read pool, range handling, signature sniffing |
 | `src/shared/fileAttributes.ts` | `isOnlineOnly(path)` wrapper over `GetFileAttributesW`, mockable in tests |
 | `src/worker/` | Scanner, job queue, thumbnail generators, rank builder, cancellation, purge |
@@ -120,7 +125,7 @@ All under `%LOCALAPPDATA%\LocalMediaViewer\`:
 | `catalogue.db` (+ `-wal`, `-shm`) | Per app session. Deleted by the launcher at start and on clean exit. |
 | `thumbs\<aa>\<bb>\<hash>.webp` | Persistent until LRU eviction or **Clear thumbnail cache** |
 | `thumbs\tmp\` | Thumbnails being written. Emptied when the worker starts. |
-| `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, durationMs, lastAccessMs) and its total size |
+| `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, durationMs, lastAccessMs) and its total size, and the dates found inside files (6.8) |
 | `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. The launcher writes everything that it, the server and the worker print. Absolute paths are replaced before a line is written: `<app>`, `<data>` or `<path>`. |
 
 The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the chosen root.
@@ -153,6 +158,7 @@ IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `s_`), 16 b
 | failureCode | Nullable, for example `root_unavailable` |
 | discoveredCount, skippedCount, onlineOnlyCount | Running totals for the active generation |
 | ranksReady | 0/1. Set in the same transaction that publishes ranks |
+| datesState, datedCount | `pending`, `ready` or `failed`, and how many items have a date so far (6.8) |
 | restorePath | Relative folder path to restore after Refresh, nullable |
 | restoreFolderId | Set by the scanner when `restorePath` is rediscovered |
 | scanStartedAtMs, scanCompletedAtMs | |
@@ -186,22 +192,25 @@ Indexes: `(rootId, generation, parentId, nameKey)`, unique `(rootId, generation,
 | seq | Discovery sequence, monotonically increasing per generation |
 | globalRank | Dense rank across the root in natural order, null until published |
 | localRank | Dense rank within the folder, null until published |
+| takenMs | When it was taken (6.8), null until read |
+| dateRank | Dense rank across the root, newest first. Valid once `datesState = ready` |
 | durationMs | Nullable |
 | availability | `local` or `online_only` (6.7) |
 | thumbnailState | `pending`, `ready`, `failed`, `unavailable`. Online-only items stay `pending` with no job queued. |
 | thumbKey | Cache key hash once known |
 | detectedMime | Set after the first signature check |
+| probe | JSON with container, codecs, picture size, length, protection and interlacing of a video (11.4), null until it is probed |
 
-Indexes: `(rootId, generation, seq)`, `(rootId, generation, folderId, seq)`, `(rootId, generation, globalRank)`, `(rootId, generation, folderId, localRank)`, unique `(rootId, generation, folderId, name)`.
+Indexes: `(rootId, generation, seq)`, `(rootId, generation, folderId, seq)`, `(rootId, generation, globalRank)`, `(rootId, generation, folderId, localRank)`, `(rootId, generation, dateRank, globalRank, folderId, takenMs)`, unique `(rootId, generation, folderId, name)`.
 
 **jobs**
 
 | Column | Notes |
 | --- | --- |
-| id, rootId, generation, mediaId | `mediaId` null for scan, rank and purge jobs |
-| type | `scan`, `thumbnail`, `rank`, `purge` |
-| lane | `control` (scan, rank, purge), `image` or `video`. Each lane has its own limit of running jobs (11.1), so thumbnails never hold up a scan. |
-| priority | 0 = carousel active, 1 = carousel neighbour, 2 = visible card, 3 = speculative, 9 = purge |
+| id, rootId, generation, mediaId | `mediaId` null for scan, rank, dates and purge jobs |
+| type | `scan`, `thumbnail`, `rank`, `dates`, `purge` |
+| lane | `control` (scan, rank, purge), `dates`, `image` or `video`. Each lane has its own limit of running jobs (11.1), so thumbnails never hold up a scan. |
+| priority | 0 = carousel active, 1 = carousel neighbour, 2 = visible card, 3 = speculative, 5 = dates, 9 = purge |
 | state | `queued`, `running`, `done`, `failed`, `cancelled` |
 | attempts, lastErrorCode, notBeforeMs, updatedAtMs | |
 
@@ -267,7 +276,8 @@ A successful root change clears the client's tree, grid, carousel and all cached
 
 - Breadth-first, asynchronous, at most 4 directory reads in flight.
 - `fs.opendir` per folder, iterate `Dirent`s. For each file whose extension matches, call `fs.stat({ bigint: true })` for size, mtime, dev and ino.
-- Extensions, case-insensitive: `.jpg .jpeg .jpe .png .webp .gif .mp4 .m4v .webm .mov`. **[Decision]** `.jpe` and `.m4v` are included as common aliases of listed formats.
+- Extensions, case-insensitive: `.jpg .jpeg .jpe .png .webp .gif` for images, and `.mp4 .m4v .m4p .mov .qt .webm .mkv .mk3d .mxf .mts .m2ts .ts .3gp .3g2 .avi .wmv .asf .mpg .mpeg .m2v .vob .flv .f4v .ogv .ogg` for videos. `src/shared/mediaTypes.ts` is the only place that lists them.
+- **[Decision]** `.ts` is also TypeScript source code, and `.ogg` is mostly music. For these two the walk reads the first 4 KB and lists the file only if it holds video (11.5). Online-only ones are left out, because reading them would start a download.
 - Skip entries where `Dirent.isSymbolicLink()` is true (Windows junctions report as links in Node). Record them in `skipped` with reason `link`.
 - **[Decision]** At a drive root, silently ignore `$RECYCLE.BIN` and `System Volume Information`. They are not reported as skipped.
 - **[Decision, phase 3]** Silently ignore files whose name starts with `._`. macOS writes them next to each photo on drives it did not format. They hold metadata (4 KB in the archives checked) and no picture, and would show up as broken photos.
@@ -275,7 +285,7 @@ A successful root change clears the client's tree, grid, carousel and all cached
 - For each matching file, also call `isOnlineOnly` (6.7) and store `availability`.
 - Insert media in batches of up to 200 rows or every 100 ms, whichever comes first. Each batch is one short transaction that also updates `roots.discoveredCount` and the affected folders' `hasChildren` and `directCount`.
 - Before each directory read and each batch, check that the root and generation are still active. If not, stop without writing.
-- Do not read file contents during the walk. Duration probing and signature checks happen later so discovery is never blocked.
+- Apart from `.ts` and `.ogg` files, do not read file contents during the walk. Duration probing and signature checks happen later so discovery is never blocked.
 
 ### 6.2 Failures during the walk
 
@@ -314,7 +324,7 @@ If the rank job fails for good, the worker marks the root complete with `ranksRe
 ### 6.5 Refresh
 
 - `POST /api/roots/{rootId}/refresh` with optional `{"selectedFolderId": "..."}`.
-- The server increments `activeGeneration`, inserts the new root folder, sets `status = scanning`, `ranksReady = 0`, stores the selected folder's relative path in `restorePath` (without `selectedFolderId`, the path of an unfinished refresh is kept), cancels old-generation jobs, enqueues a scan and a purge of the old generation.
+- The server increments `activeGeneration`, inserts the new root folder, sets `status = scanning`, `ranksReady = 0`, `datesState = pending`, stores the selected folder's relative path in `restorePath` (without `selectedFolderId`, the path of an unfinished refresh is kept), cancels old-generation jobs, enqueues a scan and a purge of the old generation.
 - When the scanner inserts a folder whose `relativePath` equals `restorePath`, it sets `restoreFolderId`. The client then selects it.
 - If the scan completes without finding it, the client selects the root and shows "The folder *Trips/Beach* no longer exists."
 - Until then, the tree shows the new generation and the toolbar shows "Looking for Trips/Beach…".
@@ -334,6 +344,22 @@ Windows 11 backs up the Pictures folder to OneDrive by default, so many archives
 - The scanner records these items with `availability = online_only`, counts them in `roots.onlineOnlyCount`, and queues no thumbnail or probe job for them.
 - The server calls `isOnlineOnly` again before every thumbnail or content read (12.1). A file the user has made available offline since the scan is served normally, and its catalogue row is updated to `local` with a thumbnail job queued. A local file that has since become online-only (OneDrive "Free up space") is refused.
 - Folders are never skipped for being cloud-backed. Only file contents are protected.
+
+### 6.8 Dates **[Decision]**
+
+The transaction that publishes the ranks also queues a `dates` job. It finds out when each item was taken, then numbers all items from the newest to the oldest (`dateRank`; folder order decides between equal dates) and sets `datesState = ready`. Nothing waits for it except sorting by date.
+
+| File | Date |
+| --- | --- |
+| JPEG, PNG, WebP | EXIF: `DateTimeOriginal`, then `DateTimeDigitized`, then `DateTime` |
+| MP4, MOV and related files | Creation time in the movie header, which is UTC, shown in this PC's time zone |
+| Every other file, and files without a usable date | Modified date of the file |
+
+- A date that cannot be right is ignored: one that does not exist, lies in the future, or is older than 1826 for photos and 1990 for videos. Cameras without a set clock write such dates.
+- EXIF dates carry no time zone. `takenMs` holds the clock time of the camera as if it were UTC, so a photo taken on 1 May stays in May wherever the app runs.
+- Only a small part of each file is read, through the checks of 12.1. Online-only files are never opened and use their modified date.
+- Dates found inside files are kept in `thumbs.db` under the key of 11.2, so a second visit opens no file. A date that could not be read is not kept. 30,000 files take 63 s the first time on the reference PC, or 165 s while previews are being made, and 8 s after that.
+- The job stops starting new files while the viewer is open (10.2), continues where it stopped after a crash, and gives up with `datesState = failed` after a second crash or repeated errors. If the root is lost, no date is written; the job is tried again.
 
 ---
 
@@ -359,6 +385,13 @@ Only valid when `ranksReady = 1`. Otherwise the server returns 409 `order_not_re
 - Opaque base64url JSON: `{ rootId, generation, folderId, recursive, order, key, dir }`, where `key` is the last `seq` or rank and `dir` is `next` or `prev`.
 - A cursor is stale, returning 409 `stale_cursor`, when its rootId or generation is no longer active, or when any field differs from the request parameters.
 - **[Decision]** Discovery cursors stay valid after a scan completes while the generation is active. This lets the open carousel keep its discovery order. The client stops using them for the grid once ranks are ready.
+
+### 7.4 Date mode (`order=date`)
+
+Only valid when `datesState = ready`. Otherwise the server returns 409 `order_not_ready`.
+
+- Newest first, by `dateRank`. Recursive: items with `globalRank BETWEEN subtreeStart AND subtreeEnd`. Direct: `folderId = ?`.
+- A folder's items are scattered over `dateRank`, so pages and positions are counted, as in discovery mode. One index holds every column the filter and the month list need.
 
 ---
 
@@ -389,8 +422,14 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/folders/{folderId}` *added* | `{ id, name, relativePath, scanState, hasChildren, ancestors: [{ id, name }] }`, used for breadcrumbs and refresh restore |
 | `GET /api/folders/{folderId}/children` | `{ folders: [{ id, name, relativePath, hasChildren, scanState, skipReason }] }` in natural order. tech.md's "expansion state" is read as `hasChildren` and `scanState`; expansion itself is client state. |
 | `GET /api/folders/{folderId}/media` | See 8.4 |
+| `GET /api/folders/{folderId}/timeline` *added* | See 8.5 |
 | `GET /api/media/{id}/thumbnail` | Query `priority=active\|neighbour\|visible` (default `visible`). 200 `image/webp`, with `X-Duration-Ms` for a video whose duration is known; 202 with `Retry-After: 1` while queued (and raises job priority); 422 `thumbnail_failed`, `video_tools_unavailable` or `online_only`; 404 `not_found` or `file_unavailable` |
 | `GET` or `HEAD /api/media/{id}/content` | Original bytes, see 12.2. 422 `online_only` for online-only files; 415 `unsupported_media` when the signature is not in 11.5; 404 `not_found` or `file_unavailable` |
+| `GET /api/media/{id}/playback` *added* | `{ info: { container, videoCodec, audioCodec, width, height, durationMs, protected } \| null, tools }`. `info` is null if FFprobe is missing or cannot read the file. Errors as for `content` |
+| `GET /api/media/{id}/stream/index.m3u8` *added* | HLS playlist of the converted video (12.3). 422 `conversion_failed` for files without a picture or a known length and for protected ones; 422 `video_tools_unavailable`; other errors as for `content` |
+| `GET /api/media/{id}/stream/{n}.ts` *added* | Segment `n`, 4 seconds long |
+| `GET /api/media/{id}/frame?at={seconds}` *added* | A small JPEG from near that time, for the seek bar (12.4). `at` is a whole number. 422 `thumbnail_failed` or `video_tools_unavailable`; other errors as for `content` |
+| `DELETE /api/media/{id}/stream` *added* | Stops the conversion of this video. 204 |
 | `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
 | `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
 
@@ -407,6 +446,8 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
   "discoveredCount": 128,
   "onlineOnlyCount": 0,
   "ranksReady": false,
+  "datesState": "pending",
+  "datedCount": 0,
   "restoreFolderId": null,
   "workerAvailable": true,
   "skipped": {
@@ -427,7 +468,7 @@ Query parameters:
 | Parameter | Rules |
 | --- | --- |
 | `recursive` | `true` or `false`, required |
-| `order` | `discovery` or `natural`, required |
+| `order` | `discovery`, `natural` or `date`, required |
 | `cursor` | Optional. Mutually exclusive with `anchorId` and `position` |
 | `anchorId` | Optional. Returns the aligned page containing this item |
 | `position` *added* | Optional one-based start, must be `1 + k × limit`. Used to fill unloaded spacers after scrollbar jumps or page eviction |
@@ -468,6 +509,21 @@ Response:
 - `nextCursor` is null only when the scan is complete and there are no more items. While scanning, a cursor is returned even at the temporary end.
 - Errors: 400 invalid parameters, 404 unknown folder, 409 `stale_cursor` or `order_not_ready`.
 
+### 8.5 Timeline
+
+`GET /api/folders/{folderId}/timeline?recursive=true` says where each month begins in date order, newest first. Months without items are left out. Errors as in 8.4.
+
+```json
+{
+  "rootId": "r_x1",
+  "generation": 2,
+  "months": [
+    { "month": "2024-08", "firstPosition": 1 },
+    { "month": "2002-04", "firstPosition": 214 }
+  ]
+}
+```
+
 ---
 
 ## 9. Dashboard UI
@@ -476,9 +532,9 @@ Response:
 
 | Area | Specification |
 | --- | --- |
-| Toolbar (top, fixed) | Breadcrumb of the selected folder, each segment a button that selects that folder. **Change root**, **Refresh**, **Include subfolders** switch (`role="switch"`), scan status text and a menu with **Clear thumbnail cache (412 MB)**, showing the current size from `thumbnailCacheBytes`. |
+| Toolbar (top, fixed) | Breadcrumb of the selected folder, each segment a button that selects that folder. **Change root**, **Refresh**, **Include subfolders** and **Sort by date** switches (`role="switch"`), scan status text and a menu with **Clear thumbnail cache (412 MB)**, showing the current size from `thumbnailCacheBytes`. |
 | Left panel | Folder tree, default width 280 px, user-resizable between 200 and 480 px. Scrolls on its own. |
-| Right panel | Thumbnail grid, scrolls on its own. The tree stays visible while the grid scrolls. |
+| Right panel | Thumbnail grid, scrolls on its own. The tree stays visible while the grid scrolls. Sorted by date, the date rail (9.9) stands at its right edge. |
 
 Visual rules: separate panels with a background tone or a full border, never a thin rule on one edge only. No gradients. Light and dark themes follow `prefers-color-scheme`. Fonts, colour tokens, icons, component states and all user-facing wording are defined in [brand.md](./brand.md); where wording differs, brand.md wins.
 
@@ -565,6 +621,20 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 - When the active root or generation differs from what the tab shows, it stops polling the old root and shows a banner: "The folder was changed in another tab." (or "The folder was refreshed in another tab.") with **Load it**. The tab never reloads by itself.
 - If the carousel is open, the banner appears inside the dialog. **Load it** closes the dialog and loads the new state.
 
+### 9.9 Sort by date and the date rail **[Decision]**
+
+The **Sort by date** switch shows the current selection from the newest to the oldest item, with a rail of years at the right edge to jump through time. It starts off in every app session and keeps its value when the user changes folders. The viewer follows the same order.
+
+**Until the dates are known** (6.8) the grid keeps its usual order, and the toolbar shows `Reading dates · 12,000 of 30,000` once the scan is complete, or `Dates couldn't be read. Refresh to try again.` after a failure. Then the grid switches as in 9.6, with one difference: if nobody has scrolled, it starts at the newest item.
+
+**The rail** takes the place of the grid's scrollbar:
+
+- A place on the rail stands for the same place in the list, so a month with many items takes more room. Each year has a label where it begins and each other month a dot. Where space is short, dots go first, then years.
+- A label shows the month at the top of the grid, such as `Mar 2002`. It is the month of the last item in the first visible row, and at the end of the list the oldest month. A second label follows the pointer.
+- Clicking a year goes exactly to its newest item. Clicking elsewhere goes to that place, and dragging scrolls along.
+- Keyboard: one tab stop after the grid, `role="slider"` named "Go to date", with the month spoken in full. Up and Down move by a month, PageUp and PageDown by a year, Home and End to the ends. The grid's tab stop moves along, so Shift+Tab leads to the item at the top.
+- The rail is empty when the whole list fits on the screen.
+
 ---
 
 ## 10. Carousel
@@ -581,7 +651,7 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 ### 10.2 Thumbnail priority while open
 
 - Requests for the active item use `priority=active`; the two neighbours use `priority=neighbour`.
-- While the viewer lease is valid the worker does not start priority-3 (speculative) jobs. The client renews the lease every 10 s; it expires 30 s after the last renewal, so a crashed tab cannot block work.
+- While the viewer lease is valid the worker does not start priority-3 (speculative) jobs. The client renews the lease every 10 s; it expires 30 s after the last renewal, so a crashed tab cannot block work. Reading dates (6.8) pauses as well.
 - The neighbours' slides are in the DOM but hidden, with only their thumbnail, so a slide change shows a picture in the next frame. Full-size neighbours are never preloaded. Adjacent videos are never preloaded.
 - **[Decision, phase 3]** The original is requested 120 ms after a slide appears. Holding an arrow key down would otherwise open a file for every slide that passes.
 
@@ -593,14 +663,14 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 | Position text | `100 of 12,450`. During scanning: `100 of 145 found so far`. |
 | Navigation | **Previous** and **Next** buttons at the sides, plus ArrowLeft and ArrowRight |
 | Image | `<img>` of `/api/media/{id}/content`, fitted inside the dialog, never upscaled past natural size at fit. Until the original has decoded (`img.decode()`), the thumbnail is shown scaled to the fitted slide size, then the original replaces it in place. This is the "upgrade in place" step from Intend.md. Zoom controls: **Zoom in**, **Zoom out**, **Reset**. Mouse wheel zooms around the pointer. Drag pans when zoomed. Keys `+`, `-`, `0`. Zoom range: fit to 8×; the percentage shown is relative to fit, so every photo starts at 100%. Zoom resets on each slide. Browser EXIF orientation (`image-orientation: from-image`) applies. |
-| Video | `<video controls preload="metadata" poster={thumbnail}>`. No autoplay. Native controls supply play, pause, seek, volume and fullscreen. The video fills the stage between **Previous** and **Next** at its own proportions, so small videos are enlarged. |
+| Video | `<video preload="metadata" poster={thumbnail}>`, with the original or the converted stream as its source (10.8). No autoplay. The controls are described in 10.10. The video fills the stage between **Previous** and **Next** at its own proportions, so small videos are enlarged. |
 
 ### 10.4 Navigation rules
 
 - Navigation covers the whole selection, not just loaded grid pages. Item 101 opens from item 100 even if the grid has only loaded 100 cards.
 - Previous is disabled at position 1. Next is disabled at the last position. Both are disabled for a single item.
 - While scanning, Next at the current end is disabled and becomes enabled when a status poll shows more items in the selection. The carousel re-checks on each poll.
-- Arrow keys navigate only when the event target is not inside the `<video>` element or a form control, the image is at fit zoom, and the event is not already handled. When the image is zoomed, arrow keys pan.
+- Arrow keys navigate only when the event target is not inside the video player (10.10) or a form control, the image is at fit zoom, and the event is not already handled. When the image is zoomed, arrow keys pan.
 - Escape is left to the native dialog. In fullscreen the browser uses the first Escape to exit fullscreen, and the dialog stays open. If the key reaches the page while something is fullscreen, the viewer only leaves fullscreen.
 - When a focused button becomes disabled or disappears (Next at the last item, Reset at 100%), focus moves to the dialog itself. The arrow keys keep working and a repeated Enter does nothing.
 
@@ -621,22 +691,28 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 
 On slide change and on close:
 
-- Video: `pause()`, remove the `src` attribute, call `load()`.
+- Video: `pause()`, remove the `src` attribute, call `load()`. For a converted video also send `DELETE /api/media/{id}/stream`.
 - Image: reset transforms. Revoke object URLs no longer referenced.
 - Exactly one `<video>` element may exist at a time.
 
-### 10.8 Failures inside the carousel
+### 10.8 Choosing how a video plays, and failures
+
+The viewer asks `GET /api/media/{id}/playback` what is inside the file. It plays the original if the container is MP4, QuickTime, 3GP, Matroska or WebM and `canPlayType()` accepts both codecs; otherwise the converted stream. **[Decision]** The browser is asked about codecs, never about the container: `canPlayType("video/quicktime")` returns an empty string in Edge and Chrome, yet H.264 and HEVC MOV files play (spike S4). For every codec in [formats.md](./formats.md) its answer agreed with real playback in both browsers.
+
+If the original fails although it should play, the viewer tries the converted stream once. Without FFprobe it tries the original only.
 
 | Situation | Message (navigation stays available) |
 | --- | --- |
-| Video `error` event or `MEDIA_ERR_SRC_NOT_SUPPORTED` | "This browser cannot play this video" |
-| `loadedmetadata` fires with `videoWidth === 0` (audio decodes, video does not: MPEG-4 Part 2, ProRes in spike S4; no `error` event fires) | Same message. Pause the element so the audio track does not play over a black frame. |
+| Video cannot be played, and FFmpeg or FFprobe is missing | "This browser cannot play this video. Install FFmpeg to watch it here." |
+| Video cannot be played and has no known length, so it cannot be converted | "This browser cannot play this video" |
+| FFprobe cannot read the file, or the conversion fails too | "This video can't be played. The file may be damaged." |
+| Copy-protected | "This video is copy-protected and can't be played here." No attempt is made: Edge and Chrome load such a file without any error and then show nothing. |
+| Sound without a picture | "This file has sound but no picture." |
+| `loadedmetadata` fires with `videoWidth === 0` (audio decodes, video does not: MPEG-4 Part 2, ProRes in spike S4; no `error` event fires) | Treated like an `error` event. Pause the element so the audio track does not play over a black frame. |
 | Content 404 `file_unavailable` | "This file is unavailable. It may have been moved or the drive disconnected." with **Refresh** and **Change root** |
 | Image decode error | "This image couldn't be displayed" |
 | Thumbnail failed | Loading indicator while the original loads, then the original |
 | Online-only file (422 `online_only`) | "This file is stored online only. Make it available offline in OneDrive to view it." No request for the original is made. |
-
-A MOV file with a valid thumbnail is not assumed to be playable. Only the `<video>` element's behaviour decides. Do not use `canPlayType()` to filter: it returns an empty string for `video/quicktime` in Edge and Chrome, yet H.264 and HEVC MOV files play (spike S4).
 
 `<img>` and `<video>` only report that something failed. The viewer then sends a `HEAD` request for the original: 404 means unavailable, 422 online-only, anything else a format the browser cannot show.
 
@@ -644,11 +720,30 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 
 1. Close via **Close**, Escape or the dialog `cancel` event.
 2. Release media (10.7) and call `PUT /api/session/viewer {open:false}`.
-3. If ranks became ready while open, switch the grid to natural order.
+3. If ranks or dates became ready while open, switch the grid to that order.
 4. Locate the last viewed item by `anchorId` and scroll its row into the viewport. If the last viewed item is the opener and the order did not change, restore the exact saved scroll offset instead.
 5. Focus the last viewed item's card after it mounts.
 
 **[Decision]** This replaces Intend.md's "returns to the original card". Returning to the opener would lose the user's place after browsing far through the carousel, which conflicts with Intend.md's purpose of returning "to the same place in the collection".
+
+### 10.10 Video controls **[Decision]**
+
+The browser's own controls do not tell the page where the pointer is on their timeline, so a preview picture needs controls of our own. They stand in the bar under the stage, where a photo has its zoom buttons.
+
+| Control | Behaviour |
+| --- | --- |
+| Play, Pause | Button, a click on the picture, or Space |
+| Seek bar | A click goes there. A drag goes where it ends and not before, because a converted video would start again at every place on the way |
+| Preview | While the pointer is over the seek bar, or during a drag: the picture at that time (12.4) with the time under it, at most 240 × 180 pixels, kept inside the bar at both ends |
+| Time | `1:01 / 1:40` |
+| Volume | Mute button and a slider |
+| Full screen | Button, or a double click on the picture. The bar goes to full screen with the video and hides after 3 seconds without pointer or key |
+
+- Keys while the focus is in the player: Left and Right jump 5 seconds, Up and Down change the volume, Space plays and pauses. Elsewhere in the viewer the arrow keys change slides (10.4).
+- The preview is made for whole steps of 1/200 of the length, at least a second. Pictures are requested one at a time, for the latest place of the pointer. Until a picture arrives, the nearest one within 10 steps stands in. Pictures are kept until the slide is left.
+- Without FFmpeg, or where no picture can be made, only the time is shown.
+- The picture is the keyframe before that time, so it can be some seconds older than the place a click leads to.
+- Edge and Chrome offered playback speed, picture-in-picture and downloading in the menu of their own controls. Picture-in-picture remains in the right-click menu of the video.
 
 ---
 
@@ -656,7 +751,7 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 
 ### 11.1 Scheduling
 
-- Concurrency: 2 image jobs and 1 video job at once, next to 2 control jobs (scan, rank, purge).
+- Concurrency: 2 image jobs and 1 video job at once, next to 2 control jobs (scan, rank, purge) and 1 dates job. Dates have a lane of their own because they wait while a viewer is open, and would otherwise hold up a scan.
 - **[Decision, phase 2]** The worker runs at below-normal process priority, which FFmpeg inherits. While previews are being made this brings a folder click (p95) from 337 ms to 243 ms, the same as with the worker suspended.
 - A thumbnail job interrupted by a worker crash is tried once more, then marked failed, so one bad file cannot stop the worker repeatedly.
 - Order: priority (0 to 3), then job ID.
@@ -672,7 +767,7 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 - Write to a temp file in `thumbs\tmp\` (same volume), record it in the index, then rename it into place (atomic). The index also keeps a video's duration, so a cached video needs no new probe.
 - A damaged index is deleted and rebuilt together with the cache.
 - After each write, if the cache exceeds 1 GB, evict least recently accessed entries down to 900 MB.
-- **Clear thumbnail cache** empties the index and moves the folders of `thumbs` aside, then deletes the files one by one in the background. Deleting them all at once held up every other file access: opening a photo took 11 s after clearing 20,000 thumbnails. What a crash leaves behind goes at the next start. A worker that is just writing a thumbnail tries again when its folder is being cleared.
+- **Clear thumbnail cache** empties the index, forgets the dates of 6.8 and moves the folders of `thumbs` aside, then deletes the files one by one in the background. Deleting them all at once held up every other file access: opening a photo took 11 s after clearing 20,000 thumbnails. What a crash leaves behind goes at the next start. A worker that is just writing a thumbnail tries again when its folder is being cleared.
 - **[Decision]** The cache persists between sessions and is not cleared on exit. It sits in the user's own profile with the same access permissions as the originals, and it is what makes reopening an archive fast (target P2). There is no auto-clear option in the first release. The README states where the cache lives and that it holds small copies of viewed photos.
 
 ### 11.3 Images (Sharp)
@@ -684,8 +779,10 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 
 ### 11.4 Video (FFprobe and FFmpeg)
 
-- Probe: `ffprobe -v error -protocol_whitelist file -show_entries format=duration -of json <path>`. Store `durationMs`. Timeout 10 s.
-- Extract: seek to `min(duration × 0.10, 5 s)`. Command: `ffmpeg -nostdin -hide_banner -loglevel error -protocol_whitelist file -ss <t> -i <path> -frames:v 1 -vf scale=360:360:force_original_aspect_ratio=decrease -f image2pipe -c:v png -`, then encode to WebP with Sharp. Timeout 20 s.
+- Probe container, codecs, picture size, field order and length with `ffprobe`. Store `durationMs` and `probe`. Timeout 10 s. A cover picture in a sound file does not count as video. With a cached thumbnail there is no probe until the video is opened.
+- Bare MPEG video has no length, and the clock of a DVD file can start again in the middle: a 2-minute file then claims 26 hours. In both cases (the second is recognised by a bit rate below 50 kbit/s) the frames are counted instead, which reads the whole file. Timeout 30 s, after which the length stays unknown.
+- Protection: look for encrypted entries (`encv`, `enca`, `drmi`, `drms`) in the sample tables of MP4 and QuickTime files, and for the encryption objects in the header of Windows Media files. FFprobe does not report them. Protected files and files without a picture get no thumbnail. Nothing is ever decrypted.
+- Extract: seek to `min(duration × 0.10, 5 s)`. Command: `ffmpeg -nostdin -hide_banner -loglevel error -protocol_whitelist file -ss <t> -i <path> -frames:v 1 -vf scale=iw*sar:ih,setsar=1,scale=360:360:force_original_aspect_ratio=decrease -f image2pipe -c:v png -`, then encode to WebP with Sharp. Timeout 20 s. The first `scale` gives DV and DVD video, stored with narrow pixels, its real shape.
 - If extraction fails, retry once at `-ss 0`. If that fails, `thumbnailState = failed`.
 - Spawn with `shell: false` and an argument array. Paths come only from the catalogue. The MOV demuxer's external data references stay disabled (`enable_drefs` default 0).
 - If FFmpeg or FFprobe is missing at startup, set `thumbnailState = unavailable` for videos. Video cards still appear and playback still works where the browser supports it.
@@ -701,6 +798,14 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 | MP4 | `ftyp` at offset 4, brand not `qt  ` | `video/mp4` |
 | MOV | `ftyp` with brand `qt  `, or `moov`/`mdat`/`wide`/`free`/`skip` at offset 4 | `video/quicktime` |
 | WebM | `1A 45 DF A3` | `video/webm` |
+| Matroska | The same, with `matroska` in the first 64 bytes | `video/x-matroska` |
+| AVI | `RIFF....AVI ` | `video/x-msvideo` |
+| Windows Media | `30 26 B2 75 8E 66 CF 11 A6 D9 00 AA 00 62 CE 6C` | `video/x-ms-asf` |
+| MPEG | `00 00 01 BA` or `00 00 01 B3` | `video/mpeg` |
+| Flash | `FLV` and `01` | `video/x-flv` |
+| Ogg | `OggS`, with Theora, VP8 or Dirac named in the first 4 KB | `video/ogg` |
+| MXF | `06 0E 2B 34 02 05 01 01 0D 01 02 01 01` in the first 4 KB | `application/mxf` |
+| MPEG-TS | `47` five times in a row, every 188 or 192 bytes | `video/mp2t` |
 
 If the detected type is in the table, serve it with the detected MIME even if the extension disagrees. If not, return 415 `unsupported_media`. Store `detectedMime` after the first check.
 
@@ -738,6 +843,28 @@ The client never sends a filesystem path.
 - Close the handle when the response finishes or the client disconnects (`request.signal` abort).
 - **Check `request.signal.aborted` after the last `await` and before attaching the abort listener.** A browser cancels many range requests while seeking, often while the route is still in `open()` or `stat()`. The abort event has then already fired, a listener alone never runs, and the file handle leaks (spike S3: 9 of 9 leaks had this cause, 34 such requests in 505 after the fix). Destroy the stream at once if the signal is already aborted.
 - `Content-Type` is the verified MIME. `Cache-Control: private, no-store`. `X-Content-Type-Options: nosniff`.
+
+### 12.3 Converted videos **[Decision]**
+
+For videos the browser cannot play (10.8). Edge and Chrome play HLS by themselves, so this needs no player library.
+
+- The playlist lists all segments of 4 seconds from the start, worked out from the length. The player can jump anywhere, and segments are made when it asks for them.
+- One FFmpeg process writes H.264 and AAC as one MPEG transport stream to a pipe. The server cuts it at the keyframes, which FFmpeg is told to place every 4 seconds. Nothing is written to disk.
+- Picture: at most 1920 pixels on the longest side, square pixels, 8-bit 4:2:0, deinterlaced if the probe says interlaced. Bit rate up to 12 Mbit/s. Sound: stereo AAC, 192 kbit/s.
+- Encoder: Intel graphics (`h264_qsv`) if a short test at the first use succeeds, otherwise `libx264 ultrafast`. If Intel graphics give nothing for a file, `libx264` is tried.
+- At most 6 segments are kept ahead of the player and 2 behind. Then the pipe is no longer read, and FFmpeg waits.
+- A request further away starts FFmpeg again at that point. MPEG-TS and MPEG files have no index, so there it starts 12 seconds early (2 for MPEG-1 and MPEG-2) and drops the rest.
+- There is one conversion in the whole app. It ends when another video needs one, when the viewer leaves the video (`DELETE`), or after 30 seconds without a request. FFmpeg also ends by itself if the server dies, because its pipe closes.
+- Each request checks the original as in 12.1, then FFmpeg opens it by its path.
+- The original is never converted in advance, and only if the browser cannot play it.
+
+### 12.4 Pictures for the seek bar
+
+- `ffmpeg -noaccurate_seek -skip_frame nokey -ss <t> -i <path> -frames:v 1 -fps_mode passthrough`, scaled to at most 320 × 320 pixels, as a JPEG on a pipe. Only keyframes are decoded. This works the same for originals and converted videos, next to a running conversion.
+- MPEG-TS and MPEG files have no index, and after their last keyframe there is nothing to find. Then the keyframes of the 12 seconds before are decoded and the last one is used.
+- A picture takes about 0.2 s for small videos and 0.3 to 0.7 s for 4K, whatever the length of the file.
+- Timeout 10 s. FFmpeg ends when the request is given up.
+- Nothing is stored on the server, and the original is only read, after the checks of 12.1. Protected files get no picture.
 
 ---
 
@@ -799,12 +926,16 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | U5 | Cursor encode/decode and stale detection on each field |
 | U6 | Scanner on temp fixtures: empty folders, duplicate filenames in different folders, mixed-case extensions, access-denied folder (ACL deny), junction to outside the root, app data directory inside root |
 | U7 | Rank builder: subtree intervals contiguous, local ranks dense, no gaps or duplicates |
-| U8 | Media query pages: no missing or duplicate IDs across all pages in both orders, both recursion modes |
+| U8 | Media query pages: no missing or duplicate IDs across all pages in discovery and natural order, both recursion modes |
 | U9 | Online-only handling with `isOnlineOnly` mocked: scanner sets `availability` and queues no jobs; server returns 422 without opening the file; a file that turns local is served and gets a thumbnail job |
 | U10 | `isSupportedLocation`: UNC rejected, `Network` drive type rejected, fixed, removable and `subst` drives accepted |
 | U11 | Cache clearing while the worker writes: no write fails, and every file left has its index row |
 | U12 | Log lines: absolute paths replaced, files older than 7 days removed |
 | U13 | Links put in place of a folder, a file or the root after the scan: refused for originals and previews |
+| U14 | Every sample of [formats.md](./formats.md) through scan, probe, thumbnail and conversion: codecs, length, picture shape, segments that start at the right time; pictures for the seek bar at the start, middle and end; protected, sound-only, damaged and cut-off files; originals unchanged |
+| U15 | Conversion: one FFmpeg at a time, none after leaving, given-up requests, session, CSRF and segment names; sparse keyframes and restarting clocks |
+| U16 | Dates: each source and file type, dates that cannot be right, damaged data; date order in pages and months; online-only files never opened; lost root, crash, second visit, pause for the viewer |
+| U17 | Loading of seek bar pictures: one at a time, latest place only, stand-ins, failures, release |
 
 ### 15.2 Component tests (React Testing Library)
 
@@ -816,6 +947,9 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | C4 | Carousel: Previous/Next disabled states at 1, last and single item; "found so far" label |
 | C5 | Rapid navigation ignores late responses (fake timers, out-of-order mock responses) |
 | C6 | Arrow keys ignored when focus is in the video element or image is zoomed |
+| C7 | Original or converted stream for each codec and browser; the message for each kind of failure; the stream is stopped on leaving |
+| C8 | Date rail: places and labels without overlaps, the month shown, keys, click on a year, drag |
+| C9 | Video controls: play, time, jump at the end of a drag, preview with and without FFmpeg, keys, sound |
 
 ### 15.3 Browser tests (Playwright, picker stubbed)
 
@@ -830,7 +964,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E7 | Scan finishes while carousel is open: order stays fixed until close, then grid reorders and the last viewed item stays in view | Intend, tech |
 | E8 | Refresh restores selected folder; refresh after deleting that folder selects root with notice | Intend |
 | E9 | File deleted after scan: carousel shows unavailable message; drive removed: banner with Refresh and Change root | Intend |
-| E10 | Unplayable video: MPEG-4 Part 2 MP4 and ProRes MOV (audio decodes, video does not) and a non-video `.mp4`: message shown, no audio plays, navigation works. HEVC plays on the development PC but depends on hardware, so it is not used here. | Intend, spike S4 |
+| E10 | MPEG-4 Part 2 MP4 and ProRes MOV, which the browser cannot play, are converted; a non-video `.mp4` shows a message and navigation works | Intend, spike S4 |
 | E11 | Range requests from the browser: seeking issues 206 responses; every file handle is closed after the browser closes, including requests cancelled before streaming starts | tech step 3, spike S3 |
 | E12 | Security: wrong Host rejected; POST without CSRF token rejected; cross-origin page cannot load a thumbnail | tech |
 | E13 | Escape in video fullscreen exits fullscreen only; second Escape closes the dialog | Intend |
@@ -841,6 +975,9 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E18 | Accessibility: axe on every screen in both themes, every task with the keyboard only, 200% zoom, emulated high contrast | Brand 11 |
 | E19 | **Clear thumbnail cache** during a scan: no errors, cards load again | 11.2 |
 | E20 | A whole run leaves no absolute path in the log (checked after the last test) | 4.1 |
+| E21 | Every sample of [formats.md](./formats.md), one after the other with **Next**: picture, sound, a jump forwards and back; messages for the others. No FFmpeg left after closing, quick skipping, or losing the page | 10.8, 12.3 |
+| E22 | Sort by date: newest first; rail by click, drag, wheel and keyboard; viewer in date order; other folders and Refresh; axe in both themes | 9.9 |
+| E23 | Seek bar: the picture follows the pointer and stays on the screen at both ends; click and drag; keyboard; full screen | 10.10, 12.4 |
 
 ### 15.4 Manual and environment checks
 

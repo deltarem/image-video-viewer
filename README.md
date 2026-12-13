@@ -1,12 +1,12 @@
 # Local Media Viewer
 
-Browse a local photo and video archive on Windows without importing or changing files. Status: phase 4 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse previews, open photos and videos, refresh); see [docs/status.md](docs/status.md).
+Browse a local photo and video archive on Windows without importing or changing files. Status: phase 4 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse previews, open photos and videos, sort by date, refresh); see [docs/status.md](docs/status.md).
 
 ## Requirements
 
 - Windows 11, Node.js 26 (see `.nvmrc`)
 - Microsoft Edge or Google Chrome
-- FFmpeg and FFprobe on `PATH` or in `FFMPEG_PATH` / `FFPROBE_PATH` (optional: without them videos have no preview; needed for video fixtures). `winget install Gyan.FFmpeg` installs both.
+- FFmpeg and FFprobe on `PATH` or in `FFMPEG_PATH` / `FFPROBE_PATH` (optional: without them videos have no preview, and formats the browser can't play, such as AVI or ProRes, stay closed; needed for video fixtures). `winget install Gyan.FFmpeg` installs both.
 
 ## Run
 
@@ -19,6 +19,10 @@ npm start
 `npm start` (or `.\scripts\start.ps1`) starts the background worker and the server on http://127.0.0.1:3210 and opens your browser. Press Ctrl+C to stop. Options: `--no-browser`, `--port <n>`.
 
 The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and deletes it when it stops. Small copies of the photos and videos you browse stay in `%LOCALAPPDATA%\LocalMediaViewer\thumbs` (up to 1 GB) so folders open quickly next time; **Clear thumbnail cache** in the **...** menu removes them. Logs of the last 7 days are in `logs` there, without full paths. The app never writes to the folders you browse.
+
+## Formats
+
+Photos: JPEG, PNG, WebP, GIF. Videos: MP4, MOV, WebM, MKV, MXF, AVCHD/MPEG-TS, 3GP, AVI, WMV, MPEG/VOB, FLV and OGV. Videos the browser can't play are converted by FFmpeg while you watch; the original is never changed. See [docs/formats.md](docs/formats.md) for codecs, limits and what has been checked.
 
 ## Development
 
@@ -41,8 +45,9 @@ Generated archives go to `..\lmv-fixtures` (override with `LMV_FIXTURES_DIR`), o
 - `npx tsx tests/fixtures/make-assets.ts` creates the small committed sample videos (needs FFmpeg).
 - `npm run fixtures:basic` builds the four-file example from the spec.
 - `npm run fixtures:edge` builds edge cases, including a folder you cannot open. Remove it with `npm run fixtures:edge -- --remove`, not by deleting it by hand.
+- `npm run fixtures:formats` builds one short video per format and codec (about 380 MB).
 - `npm run fixtures:large -- --count 30000 --layout nested` builds a large archive (about 55 GB for 30,000 files).
 
 ## Docs
 
-[Intent](docs/Intend.md) · [Technical design](docs/tech.md) · [Spec](docs/spec.md) · [Brand](docs/brand.md) · [Plan](docs/plan.md) · [Spike results](docs/spikes.md) · [Status](docs/status.md)
+[Intent](docs/Intend.md) · [Technical design](docs/tech.md) · [Spec](docs/spec.md) · [Video formats](docs/formats.md) · [Brand](docs/brand.md) · [Plan](docs/plan.md) · [Spike results](docs/spikes.md) · [Status](docs/status.md)

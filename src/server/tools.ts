@@ -1,4 +1,4 @@
-// Locates FFmpeg and FFprobe (spec 1.3): FFMPEG_PATH / FFPROBE_PATH, then PATH.
+// Locates FFmpeg and FFprobe, for the worker and the server (spec 1.3): FFMPEG_PATH / FFPROBE_PATH, then PATH.
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -19,4 +19,13 @@ export function findFfmpeg(): string | null {
 
 export function findFfprobe(): string | null {
   return findExecutable("FFPROBE_PATH", "ffprobe.exe");
+}
+
+export type VideoTools = { ffmpeg: string; ffprobe: string };
+
+/** Null when either is missing. */
+export function findVideoTools(): VideoTools | null {
+  const ffmpeg = findFfmpeg();
+  const ffprobe = findFfprobe();
+  return ffmpeg && ffprobe ? { ffmpeg, ffprobe } : null;
 }

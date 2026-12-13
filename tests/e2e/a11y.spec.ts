@@ -247,7 +247,7 @@ test("high contrast keeps the selection, the switch and the focus visible", asyn
 
   // Windows takes backgrounds away, so check that the knob can be told from its track.
   const colors = () =>
-    page.getByRole("switch").evaluate((el) => {
+    page.getByRole("switch", { name: "Include subfolders" }).evaluate((el) => {
       const [track, knob] = [el.firstElementChild!, el.firstElementChild!.firstElementChild!];
       const behind = getComputedStyle(track).backgroundColor;
       return {
@@ -264,12 +264,15 @@ test("high contrast keeps the selection, the switch and the focus visible", asyn
   await expect(cards(page).nth(3)).toBeVisible();
   await expect(page.locator("[data-state=ready]")).toHaveCount(4, { timeout: 30_000 });
   await page.screenshot({ path: testInfo.outputPath("high-contrast.png") });
-  await page.getByRole("switch").click();
-  await expect(page.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  await page.getByRole("switch", { name: "Include subfolders" }).click();
+  await expect(page.getByRole("switch", { name: "Include subfolders" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
   await page.waitForTimeout(300); // the colours fade
   expect(await visible()).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("high-contrast-off.png") });
-  await page.getByRole("switch").click();
+  await page.getByRole("switch", { name: "Include subfolders" }).click();
   await expect(cards(page)).toHaveCount(4);
 
   await cards(page).nth(1).click();

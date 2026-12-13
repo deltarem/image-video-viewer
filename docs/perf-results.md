@@ -28,3 +28,25 @@ How to read these:
 What is left is mostly the server: a Next.js route costs about 10 ms before our code runs, against 2 ms for finding and reading a thumbnail. A screen of 42 thumbnails takes about 300 ms over the browser's 6 connections, and the first row needs 7 of them. Ideas for phase 5: one request for a whole row or screen of thumbnails, or a lighter route for them.
 
 The PC must stay awake: an earlier run overlapped Modern Standby and was thrown away. The script now asks Windows to stay awake while it runs.
+
+## 2026-12-13, video formats and sorting by date
+
+The same archive. The version before these two features (commit `1205c1f`) and the new one ran in turn, four rounds of 5 cold starts each. Another copy of the app was open on the PC, so compare the two versions with each other and not with the numbers above.
+
+| P1, picker answer to first thumbnail | Samples | Median of each round | Slowest |
+| --- | --- | --- | --- |
+| Before | 20 | 882, 794, 814, 824 ms | 1,311 ms |
+| New | 20 | 816, 821, 718, 794 ms | 970 ms |
+
+P2 was measured in one round of 50 folders each, which is too few for a verdict: before p50 191 and p95 284 ms, new p50 186 and p95 336 ms. It was missed before and is still missed (T5.5).
+
+Dates (spec 6.8) for 30,000 files on the first visit: ready 165 s after the scan in the running app, which makes previews at the same time, and 63 s without that. 8 s when their dates are known. In date order a page of 100 items takes 4 to 8 ms at any position, and the list of months 82 ms.
+
+Pictures for the seek bar (spec 12.4), one FFmpeg run each, at six places per file:
+
+| File | Time |
+| --- | --- |
+| 51 format samples, 320 x 180 | median 184 ms, slowest 399 ms |
+| H.264 4K MP4, 30 minutes, 9.2 GB | 328 to 386 ms |
+| H.264 4K MTS, 20 minutes, 6.3 GB | 410 to 685 ms |
+| HEVC 4K MP4, a keyframe every 10 s | 400 to 556 ms |

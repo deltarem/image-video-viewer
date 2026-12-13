@@ -2,11 +2,13 @@
 // queries never block the HTTP event loop (spec 3, plan T1.3).
 import path from "node:path";
 import type { Worker } from "node:worker_threads";
-import type { MediaPageArgs, MediaPageResult } from "../catalogue/media";
-import type { ReadRequest, ReadResponse } from "./protocol";
-
-type ReadWork =
-  { kind: "sql"; sql: string; params: unknown[] } | { kind: "media"; args: MediaPageArgs };
+import type {
+  MediaPageArgs,
+  MediaPageResult,
+  TimelineArgs,
+  TimelineResult,
+} from "../catalogue/media";
+import type { ReadRequest, ReadResponse, ReadWork } from "./protocol";
 
 // Turbopack treats `new Worker(<path>)` from a static worker_threads import as a bundling entry
 // point and fails on a runtime path (spike S2). Getting the constructor at runtime keeps
@@ -116,6 +118,17 @@ export class ReadPool {
     const res = await this.send(dbPath, { kind: "media", args }, options);
     if (res.ok && "media" in res) return res.media;
     throw new Error("Media query failed");
+  }
+
+  /** Reads the months of a selection (spec 8.5). */
+  async timeline(
+    dbPath: string,
+    args: TimelineArgs,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<TimelineResult> {
+    const res = await this.send(dbPath, { kind: "timeline", args }, options);
+    if (res.ok && "timeline" in res) return res.timeline;
+    throw new Error("Timeline query failed");
   }
 
   async close(): Promise<void> {

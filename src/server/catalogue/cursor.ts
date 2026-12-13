@@ -10,7 +10,7 @@ export type Selection = {
   order: MediaOrder;
 };
 
-/** `key` is the last seq (discovery) or rank (natural) seen in direction `dir`. */
+/** `key` is the last seq (discovery) or rank (natural, date) seen in direction `dir`. */
 export type Cursor = Selection & { key: number; dir: "next" | "prev" };
 
 const CursorSchema = z
@@ -19,7 +19,7 @@ const CursorSchema = z
     generation: z.number().int(),
     folderId: z.string(),
     recursive: z.boolean(),
-    order: z.enum(["discovery", "natural"]),
+    order: z.enum(["discovery", "natural", "date"]),
     key: z.number().int(),
     dir: z.enum(["next", "prev"]),
   })

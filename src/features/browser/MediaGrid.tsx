@@ -20,15 +20,10 @@ import { Button, Spinner } from "../ui/controls";
 import { MediaCarouselDialog, type Viewed } from "../viewer/MediaCarouselDialog";
 import { errorMessage, isRootChanged } from "./api";
 import { gridLayout, moveIndex, PADDING, pagesForRows, retainPages } from "./gridLayout";
+import { DateRail } from "./DateRail";
 import { EmptyCard, MediaCard } from "./MediaCard";
 import styles from "./MediaGrid.module.css";
-import {
-  loadNaturalAround,
-  MAX_PAGES,
-  PAGE_SIZE,
-  useMediaPages,
-  type MediaSelection,
-} from "./mediaPages";
+import { loadAround, MAX_PAGES, PAGE_SIZE, useMediaPages, type MediaSelection } from "./mediaPages";
 import { cardSettled, markViewer } from "./perf";
 
 const OVERSCAN = 2;
@@ -37,6 +32,8 @@ export type MediaGridProps = MediaSelection & {
   scanning: boolean;
   /** Natural order has been published (spec 6.4). */
   ranksReady: boolean;
+  /** Show the newest first with the date rail, as soon as the dates are known (spec 9.9). */
+  byDate: boolean;
   /** Items found so far; a change means the lists may have grown. */
   discoveredCount: number;
   onIncludeSubfolders: () => void;
@@ -47,8 +44,8 @@ export type MediaGridProps = MediaSelection & {
 };
 
 /**
- * Virtualised grid of one selection (spec 9.5, 9.6). Mount it with a key per folder and
- * `recursive` value: everything in here belongs to that one list.
+ * Virtualised grid of one selection (spec 9.5, 9.6). Mount it with a key per folder, `recursive`
+ * value and choice of sorting: everything in here belongs to that one list.
  */
 export function MediaGrid({
   rootId,
@@ -57,17 +54,19 @@ export function MediaGrid({
   recursive,
   scanning,
   ranksReady,
+  byDate,
   discoveredCount,
   onIncludeSubfolders,
   onRefresh,
   onChangeRoot,
   banner,
 }: MediaGridProps) {
+  const wantedOrder: MediaOrder = byDate ? "date" : ranksReady ? "natural" : "discovery";
   const selection: MediaSelection = { rootId, generation, folderId, recursive };
   const queryClient = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const [order, setOrder] = useState<MediaOrder>(ranksReady ? "natural" : "discovery");
+  const [order, setOrder] = useState(wantedOrder);
   const [total, setTotal] = useState<number | null>(null);
   const [pages, setPages] = useState<readonly number[]>([0]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -188,15 +187,17 @@ export function MediaGrid({
   };
 
   /**
-   * Moves the grid to natural order with the anchor card at the same height on screen. After the
+   * Moves the grid to another order with the anchor card at the same height on screen. After the
    * viewer the anchor is the item seen last, centred if it was out of view.
    */
-  const switchToNatural = useEffectEvent(async (signal: AbortSignal) => {
+  const switchTo = useEffectEvent(async (next: MediaOrder, signal: AbortSignal) => {
     const el = scrollRef.current!;
     const returning = returnTo.current;
+    // Nobody has scrolled yet, so the newest items are what there is to see in date order.
+    const fromTop = next === "date" && !returning && el.scrollTop === 0;
     let target: { index: number; pages: number[]; scrollTop: number } | null = null;
     // Scrolling on while the pages load makes another card the anchor, so look again.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 3 && !fromTop; attempt++) {
       const anchor = returning ?? findAnchor();
       if (!anchor) break;
       const centre = returning !== null && !rowInView(returning.index);
@@ -206,9 +207,10 @@ export function MediaGrid({
         return (Math.floor(index / c) - Math.floor(anchor.index / c)) * h + el.scrollTop;
       };
       try {
-        const found = await loadNaturalAround(
+        const found = await loadAround(
           queryClient,
           selection,
+          next,
           anchor.item.id,
           (index) => {
             const { columns: c, rowHeight: h } = view.current.layout;
@@ -237,17 +239,17 @@ export function MediaGrid({
     if (target) {
       pendingScroll.current = Math.max(0, target.scrollTop);
       setActiveIndex(target.index);
-    }
+    } else if (fromTop) setActiveIndex(0);
     setPages(target?.pages ?? [0]);
-    setOrder("natural");
+    setOrder(next);
   });
   useEffect(() => {
     // The order stays fixed while the viewer is open (spec 9.6, 10.9).
-    if (!ranksReady || order === "natural" || viewing) return;
+    if (order === wantedOrder || viewing) return;
     const abort = new AbortController();
-    void switchToNatural(abort.signal);
+    void switchTo(wantedOrder, abort.signal);
     return () => abort.abort();
-  }, [ranksReady, order, viewing]);
+  }, [wantedOrder, order, viewing]);
 
   const open = (index: number) => {
     const item = list.itemAt(index);
@@ -260,7 +262,7 @@ export function MediaGrid({
     setOpener(null);
     setActiveIndex(last.index);
     focusPending.current = true;
-    if (ranksReady && order === "discovery") returnTo.current = last;
+    if (order !== wantedOrder) returnTo.current = last;
     else if (last.item.id === opener!.item.id) scrollRef.current!.scrollTop = opener!.scrollTop;
     else virtualizer.scrollToIndex(Math.floor(last.index / columns), { align: "auto" });
   };
@@ -306,7 +308,7 @@ export function MediaGrid({
   }, []);
 
   return (
-    <>
+    <div className={styles.area}>
       <div ref={scrollRef} className={styles.scroll} data-order={order}>
         {total ? (
           <div
@@ -381,6 +383,15 @@ export function MediaGrid({
           </div>
         ) : null}
       </div>
+      {order === "date" ? (
+        <DateRail
+          selection={selection}
+          layout={layout}
+          contentHeight={PADDING * 2 + rowCount * rowHeight}
+          scrollRef={scrollRef}
+          onJump={(index) => setActiveIndex(Math.min(index, (total ?? 1) - 1))}
+        />
+      ) : null}
       {opener ? (
         <MediaCarouselDialog
           selection={selection}
@@ -395,7 +406,7 @@ export function MediaGrid({
           banner={banner}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 

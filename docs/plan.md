@@ -291,7 +291,7 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 | Folder dialog opens behind the browser | Medium | Users think the button did nothing | S1 tests the TopMost owner form; the UI shows "Waiting for folder selection…" either way |
 | Native modules or `worker_threads` break in the Next.js production build | Medium | Blocks the read pool and attribute checks | S2 in phase 0; fallback is moving heavy reads to the worker process behind a local request queue in SQLite |
 | P1 (first thumbnail in 2 s) misses on slow drives | Medium | Fails a release target | Measured at T2.18; levers are a smaller first batch, visible-first priority, and the embedded JPEG preview step |
-| Many MOV/HEVC files don't play in the browser | High | User sees "cannot play" often | Expected and handled (spec 10.8); S4 records the real support table for the README |
+| Many MOV/HEVC files don't play in the browser | High | User sees "cannot play" often | Solved after phase 4: converted while watched (spec 12.3); support table in [formats.md](./formats.md) |
 | Recursive queries slow on deep trees during scans | Low | P2 miss while indexing | Rank ranges after completion; discovery queries in the read pool; check plans in T5.5 |
 | OneDrive behaviour differs between versions | Low | Unexpected downloads | S6 and M6 on a real account; attribute rechecked before every read |
 | Large fixtures need about 50 GB per 30,000-file set | Medium | Slows performance work | Generate once on the reference PC and reuse; stress set optional; `--smooth` for quick runs |

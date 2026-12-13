@@ -86,7 +86,9 @@ test("E4: first, single and broken items", async ({ page }) => {
   await selectFolder(page, "broken");
   await openItem(page, 1);
   await expect(title(page)).toHaveText("not-video.mp4");
-  await expect(viewer(page).getByRole("alert")).toHaveText("This browser cannot play this video");
+  await expect(viewer(page).getByRole("alert")).toHaveText(
+    "This video can't be played. The file may be damaged.",
+  );
   await page.keyboard.press("ArrowRight");
   // A PNG with the wrong extension is a perfectly good picture.
   await expect(original(page, "png-named.jpg")).toBeVisible();
@@ -124,7 +126,7 @@ test("E5: twenty quick presses settle on the right item", async ({ page }) => {
       const key = { key: "ArrowRight", bubbles: true, cancelable: true };
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", key));
       slowest = Math.max(slowest, performance.now() - pressed);
-      await new Promise((r) => setTimeout(r, 15));
+      await new Promise((r) => setTimeout(r, 10));
     }
     return { total: Math.round(performance.now() - started), slowest: Math.round(slowest) };
   });
@@ -204,13 +206,15 @@ test("E7: the order stays while the viewer is open and changes when it closes", 
   await expect(page.locator(":focus")).toBeInViewport({ ratio: 1 });
 });
 
-test("E10: videos the browser cannot play say so, without sound", async ({ page }) => {
+test("E10: videos the browser cannot play are converted", async ({ page }) => {
   await openFolder(page, fixtures().edgeRoot, "unplayable");
   await openItem(page, 1);
   for (const name of ["mpeg4.mp4", "prores.mov"]) {
     await expect(title(page)).toHaveText(name);
-    await expect(viewer(page).getByRole("alert")).toHaveText("This browser cannot play this video");
-    await expect(page.locator("video, audio")).toHaveCount(0);
+    await expect.poll(() => video(page).getAttribute("src")).toContain("/stream/index.m3u8");
+    await expect
+      .poll(() => video(page).evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 20_000 })
+      .toBeGreaterThan(0);
     if (name === "mpeg4.mp4") await button(page, "Next").click();
   }
   await expect(button(page, "Previous")).toBeEnabled();
@@ -264,7 +268,7 @@ test("E13: Escape leaves fullscreen first, then the viewer", async ({ page }) =>
   await openFolder(page, fixtures().viewerRoot);
   await openItem(page, 1);
   await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => v.readyState)).not.toBe(0);
-  await video(page).evaluate((v: HTMLVideoElement) => v.requestFullscreen());
+  await button(page, "Full screen").click();
   const fullscreen = () => page.evaluate(() => document.fullscreenElement !== null);
   await expect.poll(fullscreen).toBe(true);
   await page.keyboard.press("Escape");
@@ -272,6 +276,105 @@ test("E13: Escape leaves fullscreen first, then the viewer", async ({ page }) =>
   await expect(viewer(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(viewer(page)).toHaveCount(0);
+});
+
+const seekBar = (page: Page) => viewer(page).getByRole("slider", { name: "Seek" });
+const preview = (page: Page) => viewer(page).locator("[data-picture]");
+const currentTime = (page: Page) =>
+  video(page).evaluate((v: HTMLVideoElement) => Math.round(v.currentTime));
+
+test("E23: the seek bar shows the picture at the pointer", async ({ page }, testInfo) => {
+  await openFolder(page, fixtures().viewerRoot);
+  await openItem(page, 1);
+  await expect(button(page, "Play")).toBeEnabled();
+  const duration = await video(page).evaluate((v: HTMLVideoElement) => v.duration);
+  const box = (await seekBar(page).boundingBox())!;
+  const pointTo = (part: number) =>
+    page.mouse.move(box.x + box.width * part, box.y + box.height / 2);
+  /** Average colour of the picture that is shown. */
+  const colour = () =>
+    preview(page)
+      .locator("img")
+      .evaluate(async (img: HTMLImageElement) => {
+        await img.decode();
+        const canvas = new OffscreenCanvas(8, 8);
+        const draw = canvas.getContext("2d")!;
+        draw.drawImage(img, 0, 0, 8, 8);
+        return [...draw.getImageData(0, 0, 8, 8).data].join();
+      });
+
+  await expect(preview(page)).toHaveCount(0);
+  await pointTo(0.5);
+  await expect(preview(page)).toHaveAttribute("data-picture", "ready", { timeout: 15_000 });
+  const minutes = Math.floor(duration / 2 / 60);
+  await expect(preview(page)).toContainText(new RegExp(`^(${minutes}|${minutes - 1}):\\d\\d$`));
+  const first = await colour();
+  await page.screenshot({ path: testInfo.outputPath("seek-preview.png") });
+  expect(await currentTime(page)).toBe(0);
+  await pointTo(0.9);
+  await expect.poll(colour).not.toBe(first);
+
+  // At both ends the picture stays on the screen.
+  for (const part of [0.001, 0.999]) {
+    await pointTo(part);
+    const shown = (await preview(page).boundingBox())!;
+    expect(shown.x).toBeGreaterThanOrEqual(0);
+    expect(shown.x + shown.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+
+  // A click goes there. A drag goes where it ends, and not before.
+  await pointTo(0.5);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(() => currentTime(page)).toBeGreaterThan(duration * 0.49);
+  expect(await currentTime(page)).toBeLessThan(duration * 0.51);
+  await page.mouse.down();
+  for (const part of [0.45, 0.35, 0.25]) await pointTo(part);
+  await expect(preview(page)).toBeVisible();
+  expect(await currentTime(page)).toBeGreaterThan(duration * 0.49);
+  await page.mouse.up();
+  await expect.poll(() => currentTime(page)).toBeLessThan(duration * 0.26);
+  expect(await currentTime(page)).toBeGreaterThan(duration * 0.24);
+  await page.mouse.move(10, 200);
+  await expect(preview(page)).toHaveCount(0);
+});
+
+test("E23: controls by keyboard and in full screen", async ({ page }, testInfo) => {
+  await openFolder(page, fixtures().viewerRoot);
+  await openItem(page, 1);
+  await expect(button(page, "Play")).toBeEnabled();
+  await button(page, "Mute").click();
+  await expect(button(page, "Unmute")).toBeVisible();
+  await button(page, "Play").focus();
+  await page.keyboard.press("Space");
+  await expect(button(page, "Pause")).toBeFocused();
+  await expect.poll(() => currentTime(page)).toBeGreaterThan(0);
+  await page.keyboard.press("Tab");
+  await expect(seekBar(page)).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => currentTime(page)).toBeGreaterThanOrEqual(20);
+  expect(await currentTime(page)).toBeLessThan(30);
+
+  await button(page, "Full screen").click();
+  await expect(button(page, "Exit full screen")).toBeVisible();
+  const bar = viewer(page).getByRole("group", { name: "Video controls" });
+  const opacity = () => bar.evaluate((el) => getComputedStyle(el).opacity);
+  expect(await opacity()).toBe("1");
+  await expect.poll(opacity, { timeout: 6000 }).toBe("0");
+  const box = (await seekBar(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(opacity).toBe("1");
+  await expect(preview(page)).toHaveAttribute("data-picture", "ready", { timeout: 15_000 });
+  await page.screenshot({ path: testInfo.outputPath("seek-fullscreen.png") });
+  // Space belongs to the video, not to the button that was pressed.
+  await page.keyboard.press("Space");
+  await expect(button(page, "Play")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(title(page)).toHaveText("a long.mp4");
+  await button(page, "Exit full screen").click();
+  await expect(button(page, "Exit full screen")).toHaveCount(0);
 });
 
 test("E14: each slide is announced", async ({ page }) => {

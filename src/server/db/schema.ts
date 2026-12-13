@@ -3,10 +3,10 @@
 //
 // Deviation from spec 4.2: jobs and skipped rows use INTEGER ids. They are internal,
 // never sent to the client, and an integer key gives the insertion order the queue needs.
-// jobs.lane splits the queue so images, videos and control jobs (scan, rank, purge) each have
+// jobs.lane splits the queue so images, videos, dates and control jobs (scan, rank, purge) each have
 // their own concurrency limit and claiming the next one stays an index lookup (spec 11.1).
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS roots (
   skippedCount INTEGER NOT NULL DEFAULT 0,
   onlineOnlyCount INTEGER NOT NULL DEFAULT 0,
   ranksReady INTEGER NOT NULL DEFAULT 0,
+  datesState TEXT NOT NULL DEFAULT 'pending',
+  datedCount INTEGER NOT NULL DEFAULT 0,
   restorePath TEXT,
   restoreFolderId TEXT,
   scanStartedAtMs INTEGER,
@@ -73,16 +75,21 @@ CREATE TABLE IF NOT EXISTS media (
   seq INTEGER NOT NULL,
   globalRank INTEGER,
   localRank INTEGER,
+  takenMs INTEGER,
+  dateRank INTEGER,
   durationMs INTEGER,
   availability TEXT NOT NULL,
   thumbnailState TEXT NOT NULL,
   thumbKey TEXT,
-  detectedMime TEXT
+  detectedMime TEXT,
+  probe TEXT
 );
 CREATE INDEX IF NOT EXISTS media_by_seq ON media (rootId, generation, seq);
 CREATE INDEX IF NOT EXISTS media_by_folder_seq ON media (rootId, generation, folderId, seq);
 CREATE INDEX IF NOT EXISTS media_by_rank ON media (rootId, generation, globalRank);
 CREATE INDEX IF NOT EXISTS media_by_folder_rank ON media (rootId, generation, folderId, localRank);
+CREATE INDEX IF NOT EXISTS media_by_date
+  ON media (rootId, generation, dateRank, globalRank, folderId, takenMs);
 CREATE UNIQUE INDEX IF NOT EXISTS media_by_name ON media (rootId, generation, folderId, name);
 
 CREATE TABLE IF NOT EXISTS jobs (

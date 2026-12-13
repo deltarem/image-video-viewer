@@ -98,6 +98,8 @@ beforeAll(() => {
         discoveredCount: 2,
         onlineOnlyCount: 0,
         ranksReady: true,
+        datesState: "ready",
+        datedCount: 2,
         restoreFolderId: null,
         workerAvailable: true,
         skipped: { count: 0, entries: [] },

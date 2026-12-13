@@ -1,5 +1,6 @@
 // Rank builder (spec 6.4): gives every item its place in natural order, across the root and
 // within its folder, and gives every folder the rank interval of its subtree.
+import { enqueueJob } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
 
 const BATCH = 2000;
@@ -116,6 +117,7 @@ export async function runRanks(db: Db, rootId: string, generation: number): Prom
       db.prepare(
         "UPDATE roots SET ranksReady = 1, status = 'complete', scanCompletedAtMs = ? WHERE id = ?",
       ).run(Date.now(), rootId);
+      enqueueJob(db, rootId, generation, "dates", 5);
       return "complete";
     })
     .immediate();

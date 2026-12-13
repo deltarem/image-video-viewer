@@ -1,5 +1,5 @@
 // Background worker process (spec 3.1). Polls the SQLite job queue every 100 ms when idle,
-// writes a heartbeat every 2 s, and runs scan, rank, thumbnail and purge jobs.
+// writes a heartbeat every 2 s, and runs scan, rank, dates, thumbnail and purge jobs.
 import os from "node:os";
 import { appDataDir } from "@/server/config";
 import { openCatalogue, setServiceValue, type Db } from "@/server/db/open";
@@ -13,11 +13,12 @@ import {
   type JobLane,
   type JobRow,
 } from "./jobs";
+import { runDates } from "./dates";
 import { runPurge } from "./purge";
 import { runRanks } from "./ranks";
 import { runScan } from "./scanner";
 import { runThumbnail, type ThumbnailDeps } from "./thumbnails";
-import { findFfmpeg, findFfprobe } from "./tools";
+import { findFfmpeg, findFfprobe, findVideoTools } from "@/server/tools";
 
 const POLL_MS = 100;
 const HEARTBEAT_MS = 2000;
@@ -25,6 +26,8 @@ const MAX_ATTEMPTS = 3;
 /** Jobs running at once per lane (spec 11.1). */
 const LANE_LIMITS: [JobLane, number][] = [
   ["control", 2],
+  // Waits while a viewer is open, so it must not take the place of a scan.
+  ["dates", 1],
   ["image", 2],
   ["video", 1],
 ];
@@ -60,6 +63,11 @@ async function runJob(db: Db, deps: ThumbnailDeps, job: JobRow): Promise<void> {
       const outcome = await runRanks(db, job.rootId, job.generation);
       finishJob(db, job.id, outcome === "cancelled" ? "cancelled" : "done");
       log(`rank ${job.rootId} gen ${job.generation}: ${outcome} in ${Date.now() - started} ms`);
+    } else if (job.type === "dates") {
+      const started = Date.now();
+      const outcome = await runDates(deps, job.rootId, job.generation);
+      finishJob(db, job.id, outcome === "cancelled" ? "cancelled" : "done");
+      log(`dates ${job.rootId} gen ${job.generation}: ${outcome} in ${Date.now() - started} ms`);
     } else if (job.type === "thumbnail") {
       await runThumbnail(deps, job);
     } else if (job.type === "purge") {
@@ -79,9 +87,13 @@ async function runJob(db: Db, deps: ThumbnailDeps, job: JobRow): Promise<void> {
       // The walk itself is finished: without ranks the grid simply stays in discovery order.
       if (job.type === "rank")
         db.prepare(
-          `UPDATE roots SET status = 'complete', scanCompletedAtMs = ?
+          `UPDATE roots SET status = 'complete', datesState = 'failed', scanCompletedAtMs = ?
            WHERE id = ? AND activeGeneration = ? AND status = 'scanning'`,
         ).run(Date.now(), job.rootId, job.generation);
+      if (job.type === "dates")
+        db.prepare(
+          "UPDATE roots SET datesState = 'failed' WHERE id = ? AND activeGeneration = ?",
+        ).run(job.rootId, job.generation);
     }
     log(
       `job ${job.id} (${job.type}) ${retry ? "will be retried" : "failed"}: ${(err as Error).name}`,
@@ -94,17 +106,15 @@ export async function main(): Promise<void> {
   // brought a folder click (p95) from 337 ms to 243 ms, the same as with the worker suspended.
   os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
   const db = openCatalogue();
-  const ffmpeg = findFfmpeg();
-  const ffprobe = findFfprobe();
-  setServiceValue(db, "ffmpegAvailable", ffmpeg ? "1" : "0");
-  setServiceValue(db, "ffprobeAvailable", ffprobe ? "1" : "0");
+  setServiceValue(db, "ffmpegAvailable", findFfmpeg() ? "1" : "0");
+  setServiceValue(db, "ffprobeAvailable", findFfprobe() ? "1" : "0");
   const cache = new ThumbCache(appDataDir());
   void cache.removeUnfinished();
   const deps: ThumbnailDeps = {
     db,
     cache,
     isOnlineOnly: isOnlineOnlyAsync,
-    videoTools: ffmpeg && ffprobe ? { ffmpeg, ffprobe } : null,
+    videoTools: findVideoTools(),
   };
   const recovered = recoverInterrupted(db);
   if (recovered.restarted.length || recovered.retired.length) {
@@ -115,7 +125,7 @@ export async function main(): Promise<void> {
   beat();
   setInterval(beat, HEARTBEAT_MS);
 
-  const running: Record<JobLane, number> = { control: 0, image: 0, video: 0 };
+  const running: Record<JobLane, number> = { control: 0, dates: 0, image: 0, video: 0 };
   let wake = () => {};
   let stopping = false;
   const stop = () => {

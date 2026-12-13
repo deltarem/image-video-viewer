@@ -42,6 +42,7 @@ export const ERRORS = {
     message: "This file is stored online only. Make it available offline in OneDrive to view it.",
   },
   thumbnail_failed: { status: 422, message: "Preview unavailable" },
+  conversion_failed: { status: 422, message: "This video can't be converted for playback." },
   video_tools_unavailable: { status: 422, message: "Video previews need FFmpeg." },
   picker_unavailable: {
     status: 500,

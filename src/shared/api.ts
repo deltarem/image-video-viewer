@@ -38,6 +38,9 @@ export type SkippedEntry = {
   reason: SkipReason;
 };
 
+/** Whether the items can be sorted by date yet (spec 6.8). */
+export type DatesState = "pending" | "ready" | "failed";
+
 export type StatusResponse = {
   rootId: string;
   generation: number;
@@ -48,6 +51,9 @@ export type StatusResponse = {
   discoveredCount: number;
   onlineOnlyCount: number;
   ranksReady: boolean;
+  datesState: DatesState;
+  /** Items whose date is known so far. */
+  datedCount: number;
   restoreFolderId: string | null;
   workerAvailable: boolean;
   skipped: { count: number; entries: SkippedEntry[] };
@@ -76,7 +82,7 @@ export type ChildrenResponse = {
   folders: FolderSummary[];
 };
 
-export type MediaOrder = "discovery" | "natural";
+export type MediaOrder = "discovery" | "natural" | "date";
 
 export type ThumbnailState = "pending" | "ready" | "failed" | "unavailable";
 
@@ -106,4 +112,12 @@ export type MediaPageResponse = {
   anchorPosition: number | null;
   rootId: string;
   generation: number;
+};
+
+/** Where each month of a selection begins in date order, newest first (spec 8.5). */
+export type TimelineResponse = {
+  rootId: string;
+  generation: number;
+  /** `month` is "2002-04". `firstPosition` is one-based, as in MediaPageResponse. */
+  months: { month: string; firstPosition: number }[];
 };

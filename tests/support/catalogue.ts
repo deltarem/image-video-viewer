@@ -28,7 +28,8 @@ export async function tempCatalogue(): Promise<TempCatalogue> {
       db.close();
       closeServerDb();
       closeServerThumbs();
-      await rm(dataDir, { recursive: true, force: true });
+      // An FFmpeg that was just stopped can hold its file for a moment longer.
+      await rm(dataDir, { recursive: true, force: true, maxRetries: 10 });
     },
   };
 }

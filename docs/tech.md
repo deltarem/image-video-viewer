@@ -14,10 +14,10 @@ Run one Next.js application on the loopback interface. React owns the dashboard.
 | Local API | Next.js Route Handlers with Node.js | Session checks, folder picker, catalogue queries and byte streams |
 | Index | SQLite via better-sqlite3 | Store folder relationships, media metadata, scan state and queued jobs |
 | Images | Sharp | Apply orientation, resize and encode WebP thumbnails |
-| Video | FFprobe and FFmpeg | Read duration and extract a representative still frame |
+| Video | FFprobe and FFmpeg | Read length and codecs, extract a representative still frame, and convert videos the browser cannot play while they are watched |
 | Tests | Vitest, React Testing Library and Playwright | Service tests, component behaviour and browser workflows |
 
-Use a supported Node.js LTS release compatible with the chosen Next.js and native packages. Pin versions in the lockfile. Install FFmpeg and FFprobe locally and verify them at startup. If unavailable, retain image browsing and direct video playback with a generic video card.
+Use a supported Node.js LTS release compatible with the chosen Next.js and native packages. Pin versions in the lockfile. Install FFmpeg and FFprobe locally and verify them at startup. If unavailable, retain image browsing and direct video playback with a generic video card. FFmpeg is a separate program that the user installs; it is not part of the app. Builds with H.264 encoding (x264) are under the GPL.
 
 ## Selecting a root
 
@@ -72,6 +72,8 @@ All routes use the active session. Bind every folder and media ID to its active 
 | GET /api/folders/{folderId}/children | Immediate child folders with IDs, names and expansion state |
 | GET /api/folders/{folderId}/media | A page of items, nextCursor, previousCursor, firstPosition, totalFound, order and scan state |
 | GET /api/media/{id}/thumbnail | 200 WebP, 202 with Retry-After while queued, or 422 on decode failure |
+| GET /api/folders/{folderId}/timeline | Where each month begins in date order |
+| GET /api/media/{id}/frame | A small picture from a given second of a video, for the seek bar |
 | GET or HEAD /api/media/{id}/content | Original media or a requested byte range |
 
 Media query parameters are recursive, order, cursor and limit. Default to 100 items and cap at 250. Permit an anchorId instead of a cursor for scroll restoration. Return 409 for a stale cursor, 404 for missing or inaccessible IDs and 400 for invalid parameters.
@@ -98,6 +100,8 @@ Virtualise grid rows and expanded folder lists. Start with two extra rows above 
 
 Add an indexed, monotonically increasing discovery sequence per generation. For completed scans, assign dense natural-order ranks in the worker, both globally by folder path then filename and locally within each folder. Store each folder's contiguous subtree rank interval and direct count. Index ranks by root and generation, adding folder ID for direct queries. Publish the ranks atomically. Use rank ranges for page jumps and neighbour lookups. Derive the one-based position from the rank relative to the selection. During discovery, use the recursive query with a sequence cursor and compute counts and anchor position in the same read transaction. Run expensive reads off the HTTP event loop.
 
+For sorting by date, a background job after the ranks reads the date each item was taken and assigns one more dense rank across the root, newest first. It uses the app's own small readers for EXIF and the MP4 header, so no new dependency is needed. Dates found in files are cached with the thumbnails.
+
 ### Modal carousel
 
 1. On card activation, save the opener ID, scroll offset, root, generation, folder, recursive flag and order. Open a labelled native modal dialog immediately using the card preview. Keep its object URL alive until the dialog releases it. Place focus on Close and announce the current filename and position through a polite live region.
@@ -111,7 +115,8 @@ Add an indexed, monotonically increasing discovery sequence per generation. For 
 - Request thumbnails for visible cards first. Fetch pending thumbnails through a query function that recognises 202 and retries with backoff. Revoke temporary object URLs when cards unmount. Never load originals into the grid.
 - Start with two image jobs and one video job concurrently. Deduplicate work by canonical file identity, size, modification time and thumbnail settings. Cache successful results by a hash of that key. Use atomic writes and evict least recently used entries above a proposed 1 GB budget.
 - Fit images within 360 × 360 pixels without enlargement. For video, sample near 10% of duration, capped at five seconds. Retry at the first frame if needed. Bound decode time and memory. Limit FFmpeg inputs to local self-contained media and disable network access.
-- Use an image element for full-size images and a native video element with controls and metadata preload for clips. A successful MOV thumbnail does not establish browser playback support. Handle playback errors in the viewer.
+- Use an image element for full-size images and a video element with metadata preload and controls of our own for clips. The browser's controls cannot show a picture above the seek bar. A successful thumbnail does not establish browser playback support. Decide from the container and codecs that FFprobe reports and the browser's answer for each codec, and handle playback errors in the viewer.
+- Convert other videos on the fly with FFmpeg to H.264 and AAC, delivered as HLS, which Edge and Chrome play without a library. Convert one video at a time, only slightly ahead of the player, in memory. Stop when the viewer moves on. See [spec 12.3](./spec.md) and [formats.md](./formats.md).
 - Stream from an open file handle. Advertise byte ranges and set the verified MIME type and Content-Length. Return 200 for full content, 206 with Content-Range for a valid single range, or 416 with `Content-Range: bytes */<size>` for an unsatisfiable range. Ignore multi-range requests and return the full response. HEAD returns headers only. Close handles on disconnect.
 
 ## Local access and privacy

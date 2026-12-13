@@ -50,7 +50,7 @@ export const apiPost = <T>(url: string, csrfToken: string, body: unknown = {}) =
   apiSend<T>("POST", url, csrfToken, body);
 
 export async function apiSend<T>(
-  method: "POST" | "PUT",
+  method: "POST" | "PUT" | "DELETE",
   url: string,
   csrfToken: string,
   body: unknown,

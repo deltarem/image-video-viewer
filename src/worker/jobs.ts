@@ -3,14 +3,14 @@ import { enqueueJob, startGeneration } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
 
 /** Each lane has its own concurrency limit (spec 11.1). "control" holds scan, rank and purge. */
-export type JobLane = "control" | "image" | "video";
+export type JobLane = "control" | "dates" | "image" | "video";
 
 export type JobRow = {
   id: number;
   rootId: string;
   generation: number;
   mediaId: string | null;
-  type: "scan" | "purge" | "rank" | "thumbnail";
+  type: "scan" | "purge" | "rank" | "dates" | "thumbnail";
   priority: number;
   state: string;
   attempts: number;
@@ -67,13 +67,13 @@ export function retryJob(db: Db, id: number, delayMs: number): void {
   ).run(now + delayMs, now, id);
 }
 
-/** A file that was being decoded during this many crashes is given up as failed. */
-const MAX_THUMBNAIL_ATTEMPTS = 2;
+/** A thumbnail or date job that was running during this many crashes is given up as failed. */
+const MAX_INTERRUPTIONS = 2;
 
 /**
  * Worker start-up (spec 3.1): control jobs left running by a crashed worker are cancelled, and any
  * root still marked scanning without a queued scan starts again as a new generation (same as
- * Refresh). Interrupted thumbnails are tried once more, in case one of them caused the crash.
+ * Refresh). Interrupted thumbnails and dates are tried once more, in case they caused the crash.
  * Roots no session uses any more are retired.
  */
 export function recoverInterrupted(db: Db): { restarted: string[]; retired: string[] } {
@@ -82,12 +82,16 @@ export function recoverInterrupted(db: Db): { restarted: string[]; retired: stri
     db.prepare(
       `UPDATE media SET thumbnailState = 'failed' WHERE id IN
          (SELECT mediaId FROM jobs WHERE state = 'running' AND type = 'thumbnail' AND attempts >= ?)`,
-    ).run(MAX_THUMBNAIL_ATTEMPTS);
+    ).run(MAX_INTERRUPTIONS);
+    db.prepare(
+      `UPDATE roots SET datesState = 'failed' WHERE id IN
+         (SELECT rootId FROM jobs WHERE state = 'running' AND type = 'dates' AND attempts >= ?)`,
+    ).run(MAX_INTERRUPTIONS);
     db.prepare(
       `UPDATE jobs SET updatedAtMs = ?, state = CASE
-         WHEN type != 'thumbnail' THEN 'cancelled' WHEN attempts >= ? THEN 'failed' ELSE 'queued' END
+         WHEN type NOT IN ('thumbnail', 'dates') THEN 'cancelled' WHEN attempts >= ? THEN 'failed' ELSE 'queued' END
        WHERE state = 'running'`,
-    ).run(now, MAX_THUMBNAIL_ATTEMPTS);
+    ).run(now, MAX_INTERRUPTIONS);
     const restarted: string[] = [];
     const retired: string[] = [];
     const scanning = db

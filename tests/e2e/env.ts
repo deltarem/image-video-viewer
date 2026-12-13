@@ -19,10 +19,15 @@ export type E2EFixtures = {
   bigRoot: string;
   /** A 10-minute video, a 12-megapixel photo, a small one and one stored sideways. */
   viewerRoot: string;
+  formatsRoot: string;
   /** Two photos, one of them marked offline like a cloud placeholder (spec 6.7). */
   onlineOnlyRoot: string;
+  /** 12 photos in December and 12 in June of each of DATED_YEARS, in "even" and "odd" folders. */
+  datedRoot: string;
 };
 
 export const BIG_FILE_COUNT = 12_000;
+
+export const DATED_YEARS = Array.from({ length: 20 }, (_, i) => 2002 + i);
 
 export const WIDE_FOLDER_COUNT = 5000;

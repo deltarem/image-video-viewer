@@ -1,17 +1,15 @@
 // Thumbnail generators (spec 11.3, 11.4). Both return a WebP of at most 360 x 360 pixels.
-import { execFile } from "node:child_process";
 import type { FileHandle } from "node:fs/promises";
 import sharp from "sharp";
+import { runTool } from "@/server/playback/probe";
+import type { VideoTools } from "@/server/tools";
 
 const SIZE = 360;
 const WEBP_QUALITY = 75;
 const IMAGE_TIMEOUT_S = 15;
-const PROBE_TIMEOUT_MS = 10_000;
 const EXTRACT_TIMEOUT_MS = 20_000;
 /** Compressed size. Sharp's own limit of 268 million pixels bounds the decoded size. */
 const MAX_IMAGE_BYTES = 512 * 1024 * 1024;
-
-export type VideoTools = { ffmpeg: string; ffprobe: string };
 
 function encode(input: Buffer): Promise<Buffer> {
   // A photo that was cut off while copying still shows the part that is there, as in the browser.
@@ -37,57 +35,20 @@ export async function imageThumbnail(handle: FileHandle, sizeBytes: number): Pro
   return encode(data);
 }
 
-function run(exe: string, args: string[], timeout: number, signal?: AbortSignal): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      exe,
-      args,
-      {
-        encoding: "buffer",
-        windowsHide: true,
-        shell: false,
-        timeout,
-        signal,
-        killSignal: "SIGKILL",
-        maxBuffer: 32 * 1024 * 1024,
-      },
-      // The error text can contain the path, so callers only ever see that it failed.
-      (err, stdout) => (err ? reject(new Error("Video tool failed")) : resolve(stdout)),
-    );
-  });
-}
-
-/** Duration in ms, or null when the container does not state one. Rejects for unreadable files. */
-export async function probeDuration(
-  ffprobe: string,
-  file: string,
-  signal?: AbortSignal,
-): Promise<number | null> {
-  const out = await run(
-    ffprobe,
-    // prettier-ignore
-    ["-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration", "-of", "json", file],
-    PROBE_TIMEOUT_MS,
-    signal,
-  );
-  const parsed = JSON.parse(out.toString("utf8")) as { format?: { duration?: string } };
-  const seconds = Number(parsed.format?.duration);
-  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : null;
-}
-
 async function extractFrame(
   ffmpeg: string,
   file: string,
   seconds: number,
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  const frame = await run(
+  const frame = await runTool(
     ffmpeg,
     // prettier-ignore
     [
       "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
       "-ss", seconds.toFixed(3), "-i", file, "-frames:v", "1",
-      "-vf", `scale=${SIZE}:${SIZE}:force_original_aspect_ratio=decrease`,
+      // Wide DV and DVD pictures are stored narrower than they are shown.
+      "-vf", `scale=iw*sar:ih,setsar=1,scale=${SIZE}:${SIZE}:force_original_aspect_ratio=decrease`,
       "-f", "image2pipe", "-c:v", "png", "-",
     ],
     EXTRACT_TIMEOUT_MS,

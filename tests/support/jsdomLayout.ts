@@ -33,6 +33,9 @@ export function fakeViewerElements(size: { width: number; height: number }): voi
     HTMLMediaElement.prototype[method] = function () {
       media.calls.push(method);
     };
+  HTMLMediaElement.prototype.play = async () => {
+    media.calls.push("play");
+  };
   Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", {
     configurable: true,
     get: () => size.width,

@@ -14,7 +14,16 @@ import type { MediaKind } from "@/shared/mediaTypes";
 import { isOutdated } from "../browser/openRoot";
 import styles from "./viewer.module.css";
 
-export type Problem = "unavailable" | "online_only" | "unplayable" | "undecodable" | "outdated";
+export type Problem =
+  | "unavailable"
+  | "online_only"
+  | "unplayable"
+  | "needs_tools"
+  | "protected"
+  | "no_picture"
+  | "damaged"
+  | "undecodable"
+  | "outdated";
 
 export const contentUrl = (mediaId: string) => `/api/media/${mediaId}/content`;
 
@@ -42,6 +51,19 @@ const MESSAGES: Record<Exclude<Problem, "outdated">, { icon: ReactNode; text: st
   unavailable: { icon: <ErrorCircle48Regular />, text: ERRORS.file_unavailable.message },
   online_only: { icon: <Cloud48Regular />, text: ERRORS.online_only.message },
   unplayable: { icon: <VideoOff48Regular />, text: "This browser cannot play this video" },
+  needs_tools: {
+    icon: <VideoOff48Regular />,
+    text: "This browser cannot play this video. Install FFmpeg to watch it here.",
+  },
+  protected: {
+    icon: <VideoOff48Regular />,
+    text: "This video is copy-protected and can't be played here.",
+  },
+  no_picture: { icon: <VideoOff48Regular />, text: "This file has sound but no picture." },
+  damaged: {
+    icon: <VideoOff48Regular />,
+    text: "This video can't be played. The file may be damaged.",
+  },
   undecodable: { icon: <ImageOff48Regular />, text: "This image couldn't be displayed" },
 };
 

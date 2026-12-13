@@ -1,5 +1,18 @@
+/* The date rail, when there is one, stands beside the grid. */
+.area {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* The rail does the work of the scrollbar. */
+.scroll[data-order="date"] {
+  scrollbar-width: none;
+}
+
 .scroll {
   height: 100%;
+  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   /* Keeps the width, and with it the column count, the same when the scrollbar appears. */

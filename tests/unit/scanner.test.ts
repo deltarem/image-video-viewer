@@ -1,5 +1,5 @@
 // U6 and U9 (scanner part): scanning the edge-case fixture (spec 6.1, 6.2, 6.7).
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -151,6 +151,34 @@ describe("scanner on the edge fixture (U6)", () => {
         )
         .get() as { n: number; online: number };
       expect(jobs).toEqual({ n: rows.length - online.length, online: 0 });
+    } finally {
+      await cat.cleanup();
+    }
+  });
+
+  it("looks inside .ts and .ogg files, but never when they are online only", async () => {
+    const cat = await tempCatalogue();
+    const root = path.join(cat.dataDir, "mixed");
+    try {
+      await mkdir(root);
+      const camera = Buffer.alloc(188 * 6, 0xff);
+      for (let at = 0; at < camera.length; at += 188) camera[at] = 0x47;
+      const theora = Buffer.from("OggS\0\x02............\x80theora", "latin1");
+      const files: [string, Buffer][] = [
+        ["camera.TS", camera],
+        ["cloud.ts", camera],
+        ["code.ts", Buffer.from("export const a = 1;\n".repeat(100))],
+        ["empty.ts", Buffer.alloc(0)],
+        ["film.ogg", theora],
+        ["song.ogg", Buffer.from("OggS\0\x02............\x01vorbis", "latin1")],
+        ["cloud.mts", camera],
+      ];
+      for (const [name, data] of files) await writeFile(path.join(root, name), data);
+      const { rootId } = sessionWithRoot(cat.db, root);
+      const isOnlineOnly = async (p: string) => path.basename(p).startsWith("cloud");
+      await runScan({ db: cat.db, isOnlineOnly, appDataDir: "C:\\none" }, rootId, 1);
+      const names = mediaPaths(cat, rootId).map((r) => r.name);
+      expect(names.sort()).toEqual(["camera.TS", "cloud.mts", "film.ogg"]);
     } finally {
       await cat.cleanup();
     }

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS thumbs (
   lastAccessMs INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thumbs_by_access ON thumbs (lastAccessMs);
+CREATE TABLE IF NOT EXISTS dates (key TEXT PRIMARY KEY, takenMs INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS totals (id INTEGER PRIMARY KEY CHECK (id = 1), bytes INTEGER NOT NULL);
 INSERT OR IGNORE INTO totals (id, bytes) VALUES (1, 0);
 CREATE TRIGGER IF NOT EXISTS thumbs_added AFTER INSERT ON thumbs
@@ -127,7 +128,7 @@ export class ThumbCache {
    * old thumbnail can be found any more; `onDeleted` is for tests.
    */
   async clear(onDeleted: () => void = () => {}): Promise<void> {
-    this.db.prepare("DELETE FROM thumbs").run();
+    this.db.exec("DELETE FROM thumbs; DELETE FROM dates;");
     const old = path.join(this.tmp, `old-${randomUUID()}`);
     await mkdir(old, { recursive: true });
     for (const name of await readdir(this.root)) {
@@ -160,6 +161,18 @@ export class ThumbCache {
     }
     this.touch(key);
     return row;
+  }
+
+  /** The date inside the file: null if it has none, undefined if it was never read (spec 6.8). */
+  takenMs(key: string): number | null | undefined {
+    const row = this.db.prepare("SELECT takenMs FROM dates WHERE key = ?").get(key) as
+      { takenMs: number | null } | undefined;
+    return row?.takenMs;
+  }
+
+  saveTakenMs(dates: [key: string, takenMs: number | null][]): void {
+    const insert = this.db.prepare("INSERT OR REPLACE INTO dates (key, takenMs) VALUES (?, ?)");
+    this.db.transaction(() => dates.forEach((d) => insert.run(...d))).immediate();
   }
 
   /** The thumbnail bytes, or null when the entry was evicted or never finished. */
