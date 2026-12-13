@@ -25,3 +25,27 @@ export const FOLDER_SKIP_TOOLTIP: Record<SkipReason, string> = {
   io_error: "This folder couldn't be read.",
   invalid_path: "This folder's path is too long or not valid.",
 };
+
+/** "0:18", "12:05" or "1:02:03" (spec 9.5). */
+export function formatDuration(ms: number): string {
+  const total = Math.round(ms / 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  return hours ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
+}
+
+const segmenter = new Intl.Segmenter();
+
+/**
+ * Splits a filename so CSS can shorten the middle and always keep the last characters and the
+ * extension: "IMG_2023…0412.jpg" (brand 3).
+ */
+export function splitName(name: string): [head: string, tail: string] {
+  const dot = name.lastIndexOf(".");
+  const stemLength = dot > 0 ? dot : name.length;
+  const stem = [...segmenter.segment(name.slice(0, stemLength))].map((s) => s.segment);
+  if (stem.length <= 8) return [name, ""];
+  const head = stem.slice(0, -4).join("");
+  return [head, name.slice(head.length)];
+}

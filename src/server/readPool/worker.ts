@@ -2,6 +2,7 @@
 // Holds read-only better-sqlite3 connections so slow queries never block the HTTP event loop.
 import Database from "better-sqlite3";
 import { parentPort, threadId } from "node:worker_threads";
+import { mediaPage } from "../catalogue/media";
 import type { ReadRequest, ReadResponse } from "./protocol";
 
 const connections = new Map<string, Database.Database>();
@@ -25,14 +26,18 @@ function busyWait(ms: number): void {
 
 parentPort?.on("message", (req: ReadRequest) => {
   let res: ReadResponse;
+  const { id } = req;
   try {
     if (req.delayMs) busyWait(req.delayMs);
-    const rows = connection(req.dbPath)
-      .prepare(req.sql)
-      .all(...(req.params as never[]));
-    res = { id: req.id, ok: true, rows, threadId };
+    const db = connection(req.dbPath);
+    if (req.kind === "media") {
+      res = { id, ok: true, media: mediaPage(db, req.args), threadId };
+    } else {
+      const rows = db.prepare(req.sql).all(...(req.params as never[]));
+      res = { id, ok: true, rows, threadId };
+    }
   } catch (err) {
-    res = { id: req.id, ok: false, error: (err as Error).message, threadId };
+    res = { id, ok: false, error: (err as Error).message, threadId };
   }
   parentPort?.postMessage(res);
 });

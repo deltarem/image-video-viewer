@@ -2,7 +2,11 @@
 // queries never block the HTTP event loop (spec 3, plan T1.3).
 import path from "node:path";
 import type { Worker } from "node:worker_threads";
+import type { MediaPageArgs, MediaPageResult } from "../catalogue/media";
 import type { ReadRequest, ReadResponse } from "./protocol";
+
+type ReadWork =
+  { kind: "sql"; sql: string; params: unknown[] } | { kind: "media"; args: MediaPageArgs };
 
 // Turbopack treats `new Worker(<path>)` from a static worker_threads import as a bundling entry
 // point and fails on a runtime path (spike S2). Getting the constructor at runtime keeps
@@ -62,21 +66,20 @@ export class ReadPool {
   }
 
   /**
-   * Runs a read-only query on the next thread. An aborted query rejects at once; better-sqlite3
-   * cannot interrupt a running statement, so its result is discarded when it arrives.
+   * Sends a request to the next thread. An aborted request rejects at once; better-sqlite3 cannot
+   * interrupt a running statement, so its result is discarded when it arrives.
    */
-  query<Row = unknown>(
+  private send(
     dbPath: string,
-    sql: string,
-    params: unknown[] = [],
-    options: { signal?: AbortSignal; delayMs?: number } = {},
-  ): Promise<ReadResponse & { rows?: Row[] }> {
+    work: ReadWork,
+    options: { signal?: AbortSignal; delayMs?: number },
+  ): Promise<ReadResponse> {
     if (options.signal?.aborted) return Promise.reject(new QueryAborted());
     const id = this.nextId++;
     const slot = this.nextSlot++ % this.size;
     const worker = this.workers[slot]!;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (r: ReadResponse) => void, reject, slot });
+      this.pending.set(id, { resolve, reject, slot });
       options.signal?.addEventListener(
         "abort",
         () => {
@@ -84,9 +87,35 @@ export class ReadPool {
         },
         { once: true },
       );
-      const req: ReadRequest = { id, dbPath, sql, params, delayMs: options.delayMs };
+      const req: ReadRequest = { id, dbPath, delayMs: options.delayMs, ...work };
       worker.postMessage(req);
     });
+  }
+
+  /** Runs one read-only statement. */
+  async query<Row = unknown>(
+    dbPath: string,
+    sql: string,
+    params: unknown[] = [],
+    options: { signal?: AbortSignal; delayMs?: number } = {},
+  ): Promise<{ ok: true; rows: Row[]; threadId: number } | { ok: false; threadId: number }> {
+    const res = await this.send(dbPath, { kind: "sql", sql, params }, options);
+    if (!res.ok) return { ok: false, threadId: res.threadId };
+    return { ok: true, rows: "rows" in res ? (res.rows as Row[]) : [], threadId: res.threadId };
+  }
+
+  /**
+   * Reads one page of media (spec 7). Expected failures come back as codes rather than thrown
+   * ApiErrors: the pool is shared by every route module, and each has its own ApiError class.
+   */
+  async mediaPage(
+    dbPath: string,
+    args: MediaPageArgs,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<MediaPageResult> {
+    const res = await this.send(dbPath, { kind: "media", args }, options);
+    if (res.ok && "media" in res) return res.media;
+    throw new Error("Media query failed");
   }
 
   async close(): Promise<void> {

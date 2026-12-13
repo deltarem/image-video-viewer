@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import type { ActiveRoot, PickRequest } from "@/shared/api";
 import { apiPost, ClientApiError } from "./api";
+import { markPickClicked, markPicked } from "./perf";
 
 /**
  * Opens the folder picker (spec 5.1). Resolves to the new root, or null when the user cancels.
@@ -10,10 +11,14 @@ import { apiPost, ClientApiError } from "./api";
  */
 export function usePickRoot(csrfToken: string | undefined, onPicked: (root: ActiveRoot) => void) {
   const mutation = useMutation({
-    mutationFn: (body: PickRequest) =>
-      apiPost<ActiveRoot | null>("/api/roots/pick", csrfToken ?? "", body),
+    mutationFn: (body: PickRequest) => {
+      markPickClicked();
+      return apiPost<ActiveRoot | null>("/api/roots/pick", csrfToken ?? "", body);
+    },
     onSuccess: (root) => {
-      if (root) onPicked(root);
+      if (!root) return;
+      markPicked();
+      onPicked(root);
     },
   });
   // Network failures (fetch TypeError) show the generic message.

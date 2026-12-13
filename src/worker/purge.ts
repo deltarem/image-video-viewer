@@ -1,7 +1,8 @@
 // Removes retired catalogue rows in small transactions so scanning keeps moving (spec 6.5, 6.6).
 import type { Db } from "@/server/db/open";
 
-const CHUNK = 5000;
+// Small enough that a delete never holds up the scan of the next root for long.
+const CHUNK = 1000;
 
 function rootIsActive(db: Db, rootId: string): boolean {
   return (
@@ -21,16 +22,19 @@ export async function runPurge(db: Db, rootId: string): Promise<void> {
   const where = whole ? "rootId = ?" : "rootId = ? AND generation < ?";
   const params = whole ? [rootId] : [rootId, root.activeGeneration];
 
-  for (const table of ["media", "folders", "skipped"]) {
+  const finished = `${where} AND state IN ('done', 'failed', 'cancelled') AND type != 'purge'`;
+  for (const [table, filter] of [
+    ["media", where],
+    ["folders", where],
+    ["skipped", where],
+    ["jobs", finished],
+  ]) {
     const del = db.prepare(
-      `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${where} LIMIT ${CHUNK})`,
+      `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${filter} LIMIT ${CHUNK})`,
     );
     while (del.run(...params).changes > 0) {
       await new Promise((r) => setImmediate(r));
     }
   }
-  db.prepare(
-    `DELETE FROM jobs WHERE ${where} AND state IN ('done', 'failed', 'cancelled') AND type != 'purge'`,
-  ).run(...params);
   if (whole) db.prepare("DELETE FROM roots WHERE id = ?").run(rootId);
 }

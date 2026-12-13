@@ -5,6 +5,7 @@ import { getServiceValue, serverDb } from "@/server/db/open";
 import { hostAllowed } from "@/server/http/guard";
 import { errorResponse, json } from "@/server/http/respond";
 import { createSession, findSession, readCookie } from "@/server/session";
+import { serverThumbs } from "@/server/thumbs/cache";
 import type { SessionResponse } from "@/shared/api";
 
 export const runtime = "nodejs";
@@ -26,7 +27,7 @@ export async function GET(request: Request): Promise<Response> {
       ffmpeg: getServiceValue(db, "ffmpegAvailable") === "1",
       ffprobe: getServiceValue(db, "ffprobeAvailable") === "1",
     },
-    thumbnailCacheBytes: 0, // thumbnail cache arrives in phase 2
+    thumbnailCacheBytes: serverThumbs().sizeBytes(),
   };
   return json(body, 200, headers);
 }

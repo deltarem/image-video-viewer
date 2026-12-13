@@ -69,7 +69,7 @@ export function enqueueJob(
   db: Db,
   rootId: string,
   generation: number,
-  type: "scan" | "purge",
+  type: "scan" | "purge" | "rank",
   priority: number,
 ): void {
   db.prepare(
@@ -85,7 +85,7 @@ export function commitNewRoot(
   canonicalPath: string,
   displayName: string,
 ): ActiveRoot {
-  return db.transaction(() => {
+  const commit = db.transaction(() => {
     const previous = (
       db.prepare("SELECT activeRootId FROM sessions WHERE id = ?").get(session.id) as {
         activeRootId: string | null;
@@ -104,7 +104,8 @@ export function commitNewRoot(
     );
     if (previous) retireRoot(db, previous);
     return { rootId, generation: 1, displayName, rootFolderId: folderId };
-  })();
+  });
+  return commit.immediate();
 }
 
 /** Cancels a root's work and queues the removal of its rows. */

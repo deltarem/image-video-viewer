@@ -1,0 +1,56 @@
+.scroll {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Keeps the width, and with it the column count, the same when the scrollbar appears. */
+  scrollbar-gutter: stable;
+  /* The grid keeps its own place when rows change (spec 9.6). */
+  overflow-anchor: none;
+}
+
+.grid {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  display: grid;
+  column-gap: 8px;
+}
+
+.cell {
+  min-width: 0;
+  outline: none;
+}
+
+/* The ring goes around the thumbnail box only (brand 8.3). */
+.cell:focus-visible > div > :first-child {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.empty {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.emptyIcon {
+  width: 32px;
+  height: 32px;
+  color: var(--text-muted);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}

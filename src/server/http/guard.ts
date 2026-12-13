@@ -52,10 +52,20 @@ export async function handleApi(
     return withSecurityHeaders(await handler({ db, session, request }));
   } catch (err) {
     if (err instanceof ApiError) return errorResponse(err.code, err.extra);
+    // The client went away, for example while scrolling; nobody reads this response.
+    if (request.signal.aborted) return errorResponse("internal_error");
     // Never log paths; the message of an fs error can contain one.
     console.error(`API error on ${new URL(request.url).pathname}: ${(err as Error).name}`);
     return errorResponse("internal_error");
   }
+}
+
+/** The query string as an object, for zod. A repeated parameter is rejected. */
+export function queryParams(request: Request): Record<string, string> {
+  const entries = [...new URL(request.url).searchParams];
+  const params = Object.fromEntries(entries);
+  if (Object.keys(params).length !== entries.length) throw new ApiError("invalid_request");
+  return params;
 }
 
 /** Parses a JSON body; an empty body counts as {}. */

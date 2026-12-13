@@ -6,6 +6,7 @@ import path from "node:path";
 import type { SkipReason } from "@/shared/api";
 import { mediaKind, extensionOf } from "@/shared/mediaTypes";
 import { nameKey, pathKey } from "@/shared/naturalKey";
+import { enqueueJob } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
 import { newId } from "@/server/ids";
 import { isDriveRoot, samePath } from "@/server/paths";
@@ -14,12 +15,15 @@ export type ScanDeps = {
   db: Db;
   isOnlineOnly: (fullPath: string) => Promise<boolean>;
   appDataDir: string;
+  /** False when FFmpeg or FFprobe is missing: videos then get a generic card (spec 11.4). */
+  videoTools?: boolean;
   batchSize?: number;
   batchMs?: number;
   concurrency?: number;
 };
 
-export type ScanOutcome = "complete" | "cancelled" | "failed";
+/** "walked": every folder was read and a rank job now finishes the scan (spec 6.4). */
+export type ScanOutcome = "walked" | "cancelled" | "failed";
 
 const DRIVE_ROOT_IGNORED = new Set(["$recycle.bin", "system volume information"]);
 
@@ -74,6 +78,7 @@ export async function runScan(
   const batchSize = deps.batchSize ?? 200;
   const batchMs = deps.batchMs ?? 100;
   const concurrency = deps.concurrency ?? 4;
+  const videoTools = deps.videoTools ?? true;
 
   const root = db
     .prepare("SELECT canonicalPath, restorePath FROM roots WHERE id = ? AND activeGeneration = ?")
@@ -112,7 +117,12 @@ export async function runScan(
     `INSERT INTO media (id, rootId, generation, folderId, name, nameKey, ext, kind, sizeBytes, mtimeMs,
        fileDev, fileIno, seq, availability, thumbnailState)
      VALUES (@id, @rootId, @generation, @folderId, @name, @nameKey, @ext, @kind, @sizeBytes, @mtimeMs,
-       @fileDev, @fileIno, @seq, @availability, 'pending')`,
+       @fileDev, @fileIno, @seq, @availability, @thumbnailState)`,
+  );
+  // Speculative thumbnail job (priority 3). Job ids follow discovery order (spec 11.1).
+  const insertThumbnailJob = db.prepare(
+    `INSERT INTO jobs (rootId, generation, mediaId, type, lane, priority, state, updatedAtMs)
+     VALUES (?, ?, ?, 'thumbnail', ?, 3, 'queued', ?)`,
   );
   const insertSkipped = db.prepare(
     `INSERT INTO skipped (rootId, generation, relativePath, entryKind, reason) VALUES (?, ?, ?, ?, ?)`,
@@ -140,7 +150,18 @@ export async function runScan(
       if (root.restorePath !== null && f.relativePath === root.restorePath)
         setRestore.run(f.id, rootId);
     }
-    for (const m of media) insertMedia.run({ ...m, rootId, generation });
+    const now = Date.now();
+    for (const m of media) {
+      const noPreview = m.kind === "video" && !videoTools;
+      insertMedia.run({
+        ...m,
+        rootId,
+        generation,
+        thumbnailState: noPreview ? "unavailable" : "pending",
+      });
+      if (m.availability === "local" && !noPreview)
+        insertThumbnailJob.run(rootId, generation, m.id, m.kind, now);
+    }
     for (const s of skipped)
       insertSkipped.run(rootId, generation, s.relativePath, s.entryKind, s.reason);
     for (const id of parentsWithChildren) markHasChildren.run(id);
@@ -158,7 +179,9 @@ export async function runScan(
       scannedFolders.length +
       skippedFolders.length;
     if (pending === 0) return;
-    flushTx();
+    // Immediate: the transaction reads before it writes, and a write by the server in between
+    // would otherwise fail it with SQLITE_BUSY_SNAPSHOT, which busy_timeout does not cover.
+    flushTx.immediate();
     folders = [];
     media = [];
     skipped = [];
@@ -319,16 +342,11 @@ export async function runScan(
     });
     if (failure) throw failure;
     flush();
-    // Phase 2 replaces this with a rank job that publishes ranks before marking the scan complete (spec 6.4).
-    const done = db.transaction(() => {
+    db.transaction(() => {
       if (!isActive()) throw new Cancelled();
-      db.prepare("UPDATE roots SET status = 'complete', scanCompletedAtMs = ? WHERE id = ?").run(
-        Date.now(),
-        rootId,
-      );
-    });
-    done();
-    return "complete";
+      enqueueJob(db, rootId, generation, "rank", 0);
+    }).immediate();
+    return "walked";
   } catch (err) {
     if (err instanceof Cancelled) return "cancelled";
     if ((err as { rootLost?: boolean }).rootLost) {

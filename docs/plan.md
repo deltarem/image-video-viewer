@@ -150,50 +150,50 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ### 6.1 Catalogue queries
 
-- [ ] **T2.1 Discovery-order query.** Recursive CTE and direct query, `totalFound` and anchor position in one read transaction, run in the read pool.
+- [x] **T2.1 Discovery-order query.** Recursive CTE and direct query, `totalFound` and anchor position in one read transaction, run in the read pool.
   Spec 7.1. Done when: U8 passes for discovery order.
-- [ ] **T2.2 Rank builder.** Worker `rank` job: global and local ranks, subtree intervals and counts, atomic `ranksReady` publish.
+- [x] **T2.2 Rank builder.** Worker `rank` job: global and local ranks, subtree intervals and counts, atomic `ranksReady` publish.
   Spec 6.4. Done when: U7 passes and 30,000 items rank in under 2 s.
-- [ ] **T2.3 Natural-order query.** Rank range queries, positions, `order_not_ready`.
+- [x] **T2.3 Natural-order query.** Rank range queries, positions, `order_not_ready`.
   Spec 7.2. Done when: U8 passes for natural order.
-- [ ] **T2.4 Cursors.** Encode, decode, stale detection, `position` and `anchorId` paging.
+- [x] **T2.4 Cursors.** Encode, decode, stale detection, `position` and `anchorId` paging.
   Spec 7.3, 8.4. Done when: U5 passes.
-- [ ] **T2.5 `GET /api/folders/{id}/media`.** Parameter validation, all paging modes, error codes.
+- [x] **T2.5 `GET /api/folders/{id}/media`.** Parameter validation, all paging modes, error codes.
   Spec 8.4. Done when: API tests reproduce all four rows of spec 9.4.
 
 ### 6.2 Thumbnails
 
-- [ ] **T2.6 Thumbnail cache.** `thumbs.db` index, hashed key, atomic writes, LRU eviction at 1 GB down to 900 MB, size reporting for `thumbnailCacheBytes`.
+- [x] **T2.6 Thumbnail cache.** `thumbs.db` index, hashed key, atomic writes, LRU eviction at 1 GB down to 900 MB, size reporting for `thumbnailCacheBytes`.
   Spec 11.2. Done when: unit tests cover hits, eviction order and a crash during a write.
-- [ ] **T2.7 File signatures and path safety.** Signature table, realpath equality, component containment, handle identity check, online-only recheck.
+- [x] **T2.7 File signatures and path safety.** Signature table, realpath equality, component containment, handle identity check, online-only recheck.
   Spec 11.5, 12.1. Done when: U3 and U4 pass.
-- [ ] **T2.8 Image thumbnails.** Sharp pipeline, first frame of animations, pixel limit, 15 s timeout.
+- [x] **T2.8 Image thumbnails.** Sharp pipeline, first frame of animations, pixel limit, 15 s timeout.
   Spec 11.3. Done when: every image in the edge fixture ends in `ready` or `failed`, never stuck.
-- [ ] **T2.9 Video thumbnails.** FFprobe duration, FFmpeg frame extraction with retry at 0 s, timeouts, `protocol_whitelist file`, `unavailable` state when tools are missing.
+- [x] **T2.9 Video thumbnails.** FFprobe duration, FFmpeg frame extraction with retry at 0 s, timeouts, `protocol_whitelist file`, `unavailable` state when tools are missing.
   Spec 11.4. Done when: every video in the edge fixture ends in `ready`, `failed` or `unavailable`; M4 passes.
-- [ ] **T2.10 Job scheduling.** Concurrency 2 image + 1 video, priority order, speculative jobs in discovery order, priority raise on request, no jobs for online-only items.
+- [x] **T2.10 Job scheduling.** Concurrency 2 image + 1 video, priority order, speculative jobs in discovery order, priority raise on request, no jobs for online-only items.
   Spec 11.1. Done when: a unit test shows a priority-2 request overtaking 1,000 queued speculative jobs.
-- [ ] **T2.11 `GET /api/media/{id}/thumbnail`.** 200/202/422/404 behaviour and `priority` parameter.
+- [x] **T2.11 `GET /api/media/{id}/thumbnail`.** 200/202/422/404 behaviour and `priority` parameter.
   Spec 8.2. Done when: API tests cover each response.
 
 ### 6.3 Grid
 
-- [ ] **T2.12 Grid data layer.** Query keys with root, generation, folder, recursive and order; 100-item pages; maximum 5 pages per query with eviction; `position` fetches for spacers; dropping stale responses; 30-second cleanup of inactive folders.
+- [x] **T2.12 Grid data layer.** Query keys with root, generation, folder, recursive and order; 100-item pages; maximum 5 pages per query with eviction; `position` fetches for spacers; dropping stale responses; 30-second cleanup of inactive folders.
   Spec 9.5, 6.6. Done when: switching folders quickly never shows items from an earlier folder.
-- [ ] **T2.13 MediaGrid.** TanStack Virtual rows, column formula, fixed row heights per mode, roving tabindex keyboard model.
-  Spec 9.5. Done when: scrolling 30,000 items keeps about 60 cards in the DOM.
-- [ ] **T2.14 MediaCard.** All card states, video badge, middle truncation, thumbnail fetching with backoff (200, 400, 800, 1,600, then 3,000 ms), object URL revoked on unmount.
+- [x] **T2.13 MediaGrid.** TanStack Virtual rows, column formula, fixed row heights per mode, roving tabindex keyboard model.
+  Spec 9.5. Done when: scrolling a large set keeps no more than about 100 cards in the DOM at 1080p (spec 14.2).
+- [x] **T2.14 MediaCard.** All card states, video badge, middle truncation, thumbnail fetching with backoff (200, 400, 800, 1,600, then 3,000 ms), object URL revoked on unmount.
   Spec 9.5. Brand 8.3. Done when: C3 passes.
-- [ ] **T2.15 Include subfolders and empty states.** Switch behaviour, recursive caption line, all empty states.
+- [x] **T2.15 Include subfolders and empty states.** Switch behaviour, recursive caption line, all empty states.
   Spec 9.4, 9.7. Done when: C2 and E1 pass.
-- [ ] **T2.16 Live scan behaviour and reorder.** Append during scan, fetch at the current end, switch to natural order when ranks are ready while keeping the anchor card at the same offset.
+- [x] **T2.16 Live scan behaviour and reorder.** Append during scan, fetch at the current end, switch to natural order when ranks are ready while keeping the anchor card at the same offset.
   Spec 9.6. Done when: E2 passes.
-- [ ] **T2.17 Root change mid-scan.** Abort requests, clear queries, reject late results.
+- [x] **T2.17 Root change mid-scan.** Abort requests, clear queries, reject late results.
   Spec 6.6. Done when: E3 passes.
 
 ### 6.4 Performance gate
 
-- [ ] **T2.18 Measure P1 and P2.** Add `performance.mark` instrumentation (spec 14.3) and a Playwright script that measures picker-to-first-thumbnail on the 30,000 nested set with an empty cache, 20 runs.
+- [x] **T2.18 Measure P1 and P2.** Add `performance.mark` instrumentation (spec 14.3) and a Playwright script that measures picker-to-first-thumbnail on the 30,000 nested set with an empty cache, 20 runs.
   Done when: p95 of P1 is under 2 s. If not, decide between tuning (batch size, speculative order) and adding the embedded JPEG preview step (spec 17, item 6) before phase 3.
 
 **Phase 2 exit:** U3 to U8, C2, C3, E1, E2, E3 and E17 (grid part) pass. P1 measured and within target.

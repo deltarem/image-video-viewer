@@ -117,14 +117,15 @@ All under `%LOCALAPPDATA%\LocalMediaViewer\`:
 | --- | --- |
 | `catalogue.db` (+ `-wal`, `-shm`) | Per app session. Deleted by the launcher at start and on clean exit. |
 | `thumbs\<aa>\<bb>\<hash>.webp` | Persistent until LRU eviction or **Clear thumbnail cache** |
-| `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, lastAccessMs) |
+| `thumbs\tmp\` | Thumbnails being written. Emptied when the worker starts. |
+| `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, durationMs, lastAccessMs) and its total size |
 | `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. Never contains absolute paths. |
 
 The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the chosen root.
 
 ### 4.2 Catalogue schema
 
-IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `s_`), 16 base64url characters after the prefix. **[Decision, phase 1]** `jobs` and `skipped` rows use integer ids instead: they are never sent to the client, and an integer key gives the queue its insertion order. The schema lives in `src/server/db/schema.ts` so it bundles into the server, worker and read pool.
+IDs are random, opaque strings with a type prefix (`r_`, `f_`, `m_`, `s_`), 16 base64url characters after the prefix. **[Decision, phase 1]** `jobs` and `skipped` rows use integer ids instead: they are never sent to the client, and an integer key gives the queue its insertion order. The schema lives in `src/server/db/schema.ts` so it bundles into the server, worker and read pool. A catalogue with another schema version is emptied when opened, not migrated: it only describes one session.
 
 **sessions**
 
@@ -197,11 +198,12 @@ Indexes: `(rootId, generation, seq)`, `(rootId, generation, folderId, seq)`, `(r
 | --- | --- |
 | id, rootId, generation, mediaId | `mediaId` null for scan, rank and purge jobs |
 | type | `scan`, `thumbnail`, `rank`, `purge` |
+| lane | `control` (scan, rank, purge), `image` or `video`. Each lane has its own limit of running jobs (11.1), so thumbnails never hold up a scan. |
 | priority | 0 = carousel active, 1 = carousel neighbour, 2 = visible card, 3 = speculative, 9 = purge |
 | state | `queued`, `running`, `done`, `failed`, `cancelled` |
 | attempts, lastErrorCode, notBeforeMs, updatedAtMs | |
 
-Index: `(state, priority, id)`; unique `(rootId, generation, mediaId, type)` where `mediaId` is not null.
+Index: `(state, lane, priority, id)`; unique `(rootId, generation, mediaId, type)` where `mediaId` is not null.
 
 **skipped**: `id, rootId, generation, relativePath, entryKind (folder|file), reason`.
 
@@ -290,17 +292,17 @@ One shared function in `src/shared/naturalKey.ts`, used by the scanner and in te
 
 Comparison is plain binary string comparison, so SQLite can sort with its default collation. Ties are broken by the raw name (binary), then by ID.
 
-Because `\u0001` sorts below every printable character, a folder's direct files come first, followed by each child subtree in natural order. Every folder's subtree is therefore one contiguous rank range. Examples: `2.jpg` < `10.jpg`; `Trips` < `Trips/Beach` < `Trips2`.
+Because `\u0001` sorts below every printable character, a folder's direct files come first, followed by each child subtree in natural order. Examples: `2.jpg` < `10.jpg`; `Trips` < `Trips/Beach` < `Trips2`.
 
 ### 6.4 Completion and ranks
 
 When the walk ends:
 
 1. Set the folder tree final, then enqueue a `rank` job at priority 0.
-2. The rank job reads media ordered by `(pathKey of folder, nameKey, name, id)` and assigns `globalRank` 1..N and `localRank` per folder. It computes `subtreeStart`, `subtreeEnd`, `subtreeCount` and `directCount` per folder.
+2. The rank job walks the folder tree depth first: a folder's own media ordered by `(nameKey, name, id)`, then each child folder in the same order with its whole subtree. It assigns `globalRank` 1..N and `localRank` per folder, so every subtree is one contiguous rank range. **[Decision, phase 2]** Sorting by `pathKey` does not give this: folders such as `img1` and `img01` share a `pathKey`, and their files would interleave. It computes `subtreeStart`, `subtreeEnd`, `subtreeCount` and `directCount` per folder.
 3. It writes the ranks in batches into the rows, then in one final transaction sets `ranksReady = 1`, `status = complete` and `scanCompletedAtMs`. Clients only see natural order once this flag is set.
 
-For 30,000 items this job SHOULD finish in under 2 seconds on the reference PC.
+If the rank job fails for good, the worker marks the root complete with `ranksReady = 0` and the grid stays in discovery order. For 30,000 items this job SHOULD finish in under 2 seconds on the reference PC.
 
 ### 6.5 Refresh
 
@@ -378,7 +380,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/folders/{folderId}` *added* | `{ id, name, relativePath, scanState, hasChildren, ancestors: [{ id, name }] }`, used for breadcrumbs and refresh restore |
 | `GET /api/folders/{folderId}/children` | `{ folders: [{ id, name, relativePath, hasChildren, scanState, skipReason }] }` in natural order. tech.md's "expansion state" is read as `hasChildren` and `scanState`; expansion itself is client state. |
 | `GET /api/folders/{folderId}/media` | See 8.4 |
-| `GET /api/media/{id}/thumbnail` | Query `priority=active\|neighbour\|visible` (default `visible`). 200 `image/webp`; 202 with `Retry-After: 1` while queued (and raises job priority); 422 `thumbnail_failed`, `video_tools_unavailable` or `online_only`; 404 `not_found` or `file_unavailable` |
+| `GET /api/media/{id}/thumbnail` | Query `priority=active\|neighbour\|visible` (default `visible`). 200 `image/webp`, with `X-Duration-Ms` for a video whose duration is known; 202 with `Retry-After: 1` while queued (and raises job priority); 422 `thumbnail_failed`, `video_tools_unavailable` or `online_only`; 404 `not_found` or `file_unavailable` |
 | `GET` or `HEAD /api/media/{id}/content` | Original bytes, see 12.2. 422 `online_only` for online-only files |
 | `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
 | `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
@@ -442,15 +444,18 @@ Response:
   ],
   "firstPosition": 1,
   "totalFound": 2,
+  "totalInSubtree": 2,
   "nextCursor": null,
   "previousCursor": null,
   "order": "natural",
   "scanState": "complete",
   "anchorPosition": null,
+  "rootId": "r_x1",
   "generation": 2
 }
 ```
 
+- `totalInSubtree` counts the subtree even when `recursive=false`, so the grid can tell whether **Include subfolders** would help (9.7).
 - `nextCursor` is null only when the scan is complete and there are no more items. While scanning, a cursor is returned even at the temporary end.
 - Errors: 400 invalid parameters, 404 unknown folder, 409 `stale_cursor` or `order_not_ready`.
 
@@ -510,6 +515,8 @@ Reference fixture (root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beach/001.
 - Card: a square thumbnail box (image fitted with `object-fit: contain`, neutral background), then one caption line for the filename, plus a second line for the relative parent folder when recursive is on. Row height is fixed per mode, so cards never shift when thumbnails arrive.
 - Video cards show a badge with a play glyph and duration: `m:ss` under an hour, `h:mm:ss` from an hour. With unknown duration the badge reads "Video".
 - Thumbnail states: `pending` shows a quiet skeleton; `ready` shows the image; `failed` shows a placeholder with the kind icon and the label "Preview unavailable"; `unavailable` (no video tools) shows a generic video card. Online-only items show a cloud icon with the label "Online only" and never request a thumbnail.
+- **[Decision, phase 2]** A thumbnail the media list reports as `ready` is loaded by `<img>` straight from its URL. Anything else is fetched with polling on 202 and shown through an object URL; a direct load that fails falls back to this. Loading a screen of finished thumbnails through `fetch` kept the page's main thread busy for about 100 ms.
+- A card that appears while the list is scrolling waits 80 ms before asking for its thumbnail. A card that leaves stops its download.
 - Long names are truncated in the middle with the full name in `title`.
 - The grid uses `role="grid"` with a roving tabindex: one tab stop, arrow keys move between cards, Home/End jump to the first or last item of the selection, PageUp/PageDown move one viewport. Enter or Space opens the carousel. Click opens the carousel.
 - Logical row count comes from `totalFound`. Unloaded rows render as fixed-height spacers. Missing pages are fetched by `position` when they come into view.
@@ -519,9 +526,9 @@ Reference fixture (root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beach/001.
 
 - While scanning, the grid uses discovery order and grows at the end as items arrive. When the user scrolls to the current end, the next page is fetched. New items found after that are appended on the next status poll.
 - When `ranksReady` becomes true and the carousel is closed, the grid switches to natural order:
-  1. Record the first fully visible card's ID and its pixel offset from the top of the viewport.
+  1. Record an anchor card and its pixel offset from the top of the viewport: the focused card if it is fully visible, otherwise the first fully visible card.
   2. Fetch the natural page with `anchorId`.
-  3. Scroll so the anchor card's row has the same offset.
+  3. Load the pages around it, then switch order and scroll so the anchor card's row has the same offset.
 - If the carousel is open at that moment, the grid and carousel both stay in discovery order until the dialog closes. **[Decision]** This merges Intend.md's "defer reordering" with tech.md's "freeze the viewer order".
 
 ### 9.7 Empty and error states
@@ -529,7 +536,7 @@ Reference fixture (root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beach/001.
 | Situation | UI |
 | --- | --- |
 | Scanning, nothing in selection yet | "Scanning… no media found here yet" |
-| Complete, nothing in selection, recursive off, subtree has media | "No media found" plus **Include subfolders** |
+| Complete, nothing in selection, recursive off, subtree has media | "No media found in this folder" plus **Include subfolders** |
 | Complete, nothing in selection | "No media found" |
 | Root unreadable at pick | Message with **Retry** and **Choose another folder**. Previous root stays. |
 | Network location picked | "Network folders aren't supported yet. Choose a folder on this PC or an attached drive." with **Choose another folder** |
@@ -636,7 +643,9 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 
 ### 11.1 Scheduling
 
-- Concurrency: 2 image jobs and 1 video job at once.
+- Concurrency: 2 image jobs and 1 video job at once, next to 2 control jobs (scan, rank, purge).
+- **[Decision, phase 2]** The worker runs at below-normal process priority, which FFmpeg inherits. While previews are being made this brings a folder click (p95) from 337 ms to 243 ms, the same as with the worker suspended.
+- A thumbnail job interrupted by a worker crash is tried once more, then marked failed, so one bad file cannot stop the worker repeatedly.
 - Order: priority (0 to 3), then job ID.
 - Priority 3 jobs are enqueued by the worker for every discovered item in discovery order, so thumbnails build up in the background.
 - A thumbnail request for a queued job raises its priority to at least the requested level.
@@ -647,7 +656,8 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 
 - Key: SHA-256 of `fileDev`, `fileIno`, `sizeBytes`, `mtimeMs`, and the settings string `v1-webp-q75-360`.
 - Before generating, look up the key in `thumbs.db`. Identical files reached by two paths share one entry.
-- Write to a temp file in the same directory, then rename (atomic).
+- Write to a temp file in `thumbs\tmp\` (same volume), record it in the index, then rename it into place (atomic). The index also keeps a video's duration, so a cached video needs no new probe.
+- A damaged index is deleted and rebuilt together with the cache.
 - After each write, if the cache exceeds 1 GB, evict least recently accessed entries down to 900 MB.
 - **Clear thumbnail cache** removes the whole `thumbs` directory and index.
 - **[Decision]** The cache persists between sessions and is not cleared on exit. It sits in the user's own profile with the same access permissions as the originals, and it is what makes reopening an archive fast (target P2). There is no auto-clear option in the first release. The README states where the cache lives and that it holds small copies of viewed photos.
@@ -686,13 +696,15 @@ If the detected type is in the table, serve it with the detected MIME even if th
 
 ### 12.1 Path safety
 
-For every thumbnail or content read:
+For every read of an original, by the worker for a thumbnail or by the server for content. A cached thumbnail is served without touching the original:
 
 1. Resolve the media ID through the catalogue to `canonicalRootPath + relativeFolder + name`. If `isOnlineOnly` returns true, return 422 `online_only` without opening the file (6.7).
 2. `fs.realpath.native` the result. It must equal the expected path, compared case-insensitively on Windows. A difference means a link or junction appeared, or the file moved: return 404 `file_unavailable`.
 3. Check containment by path components, including the drive letter. `D:\Photos2` is not inside `D:\Photos`.
 4. Open the file read-only, `fstat` the handle, and compare dev, ino, size and mtime with the catalogue. A mismatch returns 404 `file_unavailable`.
 5. Check the signature through the open handle.
+
+The server's thumbnail route only checks `isOnlineOnly`, for items recorded as online-only.
 
 The client never sends a filesystem path.
 
@@ -743,7 +755,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 
 ### 14.2 Design rules that support the targets
 
-- Grid and tree are virtualised. No more than about 60 cards in the DOM at 1080p.
+- Grid and tree are virtualised. No more than about 100 cards in the DOM at 1080p: 9 columns by up to 6 visible rows, 2 rows of overscan on each side, and the focused card's row.
 - Fixed card sizes, so no layout shift on thumbnail arrival.
 - Recursive and count queries run in the read pool.
 - Thumbnail requests for visible cards are raised to priority 2. Carousel requests to 0 and 1.

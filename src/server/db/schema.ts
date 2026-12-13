@@ -3,8 +3,10 @@
 //
 // Deviation from spec 4.2: jobs and skipped rows use INTEGER ids. They are internal,
 // never sent to the client, and an integer key gives the insertion order the queue needs.
+// jobs.lane splits the queue so images, videos and control jobs (scan, rank, purge) each have
+// their own concurrency limit and claiming the next one stays an index lookup (spec 11.1).
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -89,6 +91,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   generation INTEGER NOT NULL,
   mediaId TEXT,
   type TEXT NOT NULL,
+  lane TEXT NOT NULL DEFAULT 'control',
   priority INTEGER NOT NULL,
   state TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -96,7 +99,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   notBeforeMs INTEGER NOT NULL DEFAULT 0,
   updatedAtMs INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS jobs_queue ON jobs (state, priority, id);
+CREATE INDEX IF NOT EXISTS jobs_queue ON jobs (state, lane, priority, id);
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_by_media ON jobs (rootId, generation, mediaId, type)
   WHERE mediaId IS NOT NULL;
 

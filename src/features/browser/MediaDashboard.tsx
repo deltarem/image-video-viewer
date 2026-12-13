@@ -13,6 +13,8 @@ import { apiGet } from "./api";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { folderKey, FolderTree } from "./FolderTree";
 import styles from "./MediaDashboard.module.css";
+import { MediaGrid } from "./MediaGrid";
+import { markFolderSelected } from "./perf";
 import { ScanStatus, useScanStatus } from "./ScanStatus";
 import { FOLDER_SKIP_TOOLTIP } from "./text";
 import { canRetry, usePickRoot, type PickRootState } from "./usePickRoot";
@@ -31,6 +33,8 @@ export function MediaDashboard() {
   });
   const [picked, setPicked] = useState<ActiveRoot | null>(null);
   const activeRoot = picked ?? session.data?.activeRoot ?? null;
+  // Starts on in every session and survives folder and root changes (spec 9.4).
+  const [includeSubfolders, setIncludeSubfolders] = useState(true);
 
   const picker = usePickRoot(session.data?.csrfToken, (root) => {
     // A new root clears every cached query of the old one (spec 5.3, 6.6).
@@ -50,12 +54,29 @@ export function MediaDashboard() {
     );
   }
   if (!activeRoot) return <Welcome picker={picker} />;
-  return <Dashboard key={activeRoot.rootId} root={activeRoot} picker={picker} />;
+  return (
+    <Dashboard
+      key={activeRoot.rootId}
+      root={activeRoot}
+      picker={picker}
+      includeSubfolders={includeSubfolders}
+      setIncludeSubfolders={setIncludeSubfolders}
+    />
+  );
 }
 
-function Dashboard({ root, picker }: { root: ActiveRoot; picker: PickRootState }) {
+function Dashboard({
+  root,
+  picker,
+  includeSubfolders,
+  setIncludeSubfolders,
+}: {
+  root: ActiveRoot;
+  picker: PickRootState;
+  includeSubfolders: boolean;
+  setIncludeSubfolders: (value: boolean) => void;
+}) {
   const [selectedId, setSelectedId] = useState(root.rootFolderId);
-  const [includeSubfolders, setIncludeSubfolders] = useState(true); // starts on every session (spec 9.4)
   const [treeWidth, setTreeWidth] = useState(280);
   const queryClient = useQueryClient();
   const status = useScanStatus(root.rootId, root.generation);
@@ -70,6 +91,11 @@ function Dashboard({ root, picker }: { root: ActiveRoot; picker: PickRootState }
     void queryClient.invalidateQueries({ queryKey: ["folder", root.rootId] });
   }, [scanState, queryClient, root.rootId]);
 
+  const selectFolder = (id: string) => {
+    if (id !== selectedId) markFolderSelected();
+    setSelectedId(id);
+  };
+
   const selected = useQuery({
     queryKey: folderKey(root.rootId, root.generation, selectedId),
     queryFn: ({ signal }) => apiGet<FolderResponse>(`/api/folders/${selectedId}`, signal),
@@ -82,7 +108,7 @@ function Dashboard({ root, picker }: { root: ActiveRoot; picker: PickRootState }
           rootId={root.rootId}
           generation={root.generation}
           selectedId={selectedId}
-          onSelect={setSelectedId}
+          onSelect={selectFolder}
         />
         <div className={styles.actions}>
           <Button
@@ -145,15 +171,11 @@ function Dashboard({ root, picker }: { root: ActiveRoot; picker: PickRootState }
             rootName={root.displayName}
             scanning={scanning}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            onSelect={selectFolder}
           />
         </aside>
         <Splitter width={treeWidth} onChange={setTreeWidth} />
-        <main
-          className={styles.gridPanel}
-          aria-label="Folder contents"
-          data-include-subfolders={includeSubfolders}
-        >
+        <main className={styles.gridPanel} aria-label="Folder contents">
           {selected.data?.scanState === "skipped" ? (
             <div className={styles.empty}>
               <Warning20Regular className={styles.emptyIcon} aria-hidden="true" />
@@ -162,14 +184,20 @@ function Dashboard({ root, picker }: { root: ActiveRoot; picker: PickRootState }
                 <p className={styles.emptyText}>{FOLDER_SKIP_TOOLTIP[selected.data.skipReason]}</p>
               ) : null}
             </div>
-          ) : (
-            <div className={styles.empty}>
-              <p className={styles.emptyTitle}>{selected.data?.name ?? root.displayName}</p>
-              <p className={styles.emptyText}>
-                Photos and videos in this folder appear here in the next build.
-              </p>
-            </div>
-          )}
+          ) : status.data ? (
+            // Not before the first status: a finished root must open in natural order at once.
+            <MediaGrid
+              key={`${selectedId}:${includeSubfolders}`}
+              rootId={root.rootId}
+              generation={root.generation}
+              folderId={selectedId}
+              recursive={includeSubfolders}
+              scanning={scanning}
+              ranksReady={status.data.ranksReady}
+              discoveredCount={status.data.discoveredCount}
+              onIncludeSubfolders={() => setIncludeSubfolders(true)}
+            />
+          ) : null}
         </main>
       </div>
     </div>

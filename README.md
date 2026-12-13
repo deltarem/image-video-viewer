@@ -1,12 +1,12 @@
 # Local Media Viewer
 
-Browse a local photo and video archive on Windows without importing or changing files. Status: phase 1 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse the folder tree); see [docs/status.md](docs/status.md).
+Browse a local photo and video archive on Windows without importing or changing files. Status: phase 2 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse it as a grid of previews; opening a photo or video comes next); see [docs/status.md](docs/status.md).
 
 ## Requirements
 
 - Windows 11, Node.js 26 (see `.nvmrc`)
 - Microsoft Edge or Google Chrome
-- FFmpeg and FFprobe on `PATH` or in `FFMPEG_PATH` / `FFPROBE_PATH` (optional for the app, needed for video fixtures). `winget install Gyan.FFmpeg` installs both.
+- FFmpeg and FFprobe on `PATH` or in `FFMPEG_PATH` / `FFPROBE_PATH` (optional: without them videos have no preview; needed for video fixtures). `winget install Gyan.FFmpeg` installs both.
 
 ## Run
 
@@ -18,7 +18,7 @@ npm start
 
 `npm start` (or `.\scripts\start.ps1`) starts the background worker and the server on http://127.0.0.1:3210 and opens your browser. Press Ctrl+C to stop. Options: `--no-browser`, `--port <n>`.
 
-The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and deletes it when it stops. It never writes to the folders you browse.
+The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and deletes it when it stops. Small copies of the photos and videos you browse stay in `%LOCALAPPDATA%\LocalMediaViewer\thumbs` (up to 1 GB) so folders open quickly next time; delete that folder and `thumbs.db` while the app is stopped to remove them. The app never writes to the folders you browse.
 
 ## Development
 
@@ -27,6 +27,7 @@ The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and del
 | `npm run dev` | Next.js dev server only (no worker, so scans do not run) |
 | `npm test` | Unit tests (Vitest). The process tests need `npm run build` first. |
 | `npm run test:e2e` | Browser tests in Edge and Chrome (Playwright). Needs `npm run build` first. |
+| `npm run perf -- <folder>` | Measures the first preview and folder-click times on an archive. Needs `npm run build` first. |
 | `npm run lint` / `npm run typecheck` / `npm run format` | Code checks |
 
 Opt-in checks: `LMV_REAL_PICKER=1 npm test` drives the real folder dialog (it opens on screen); `LMV_LARGE_ARCHIVE=<folder> npm run test:e2e` scans a large archive in the browser.

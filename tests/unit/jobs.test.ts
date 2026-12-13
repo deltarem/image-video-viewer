@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { commitNewRoot } from "@/server/catalogue/roots";
 import { claimJob, finishJob, recoverInterrupted } from "@/worker/jobs";
 import { runPurge } from "@/worker/purge";
+import { runRanks } from "@/worker/ranks";
 import { runScan } from "@/worker/scanner";
 import { makeBasicFixture } from "../fixtures/make-basic";
 import { noOnlineOnly, sessionWithRoot, tempCatalogue } from "../support/catalogue";
@@ -55,7 +56,7 @@ describe("recoverInterrupted (T1.11)", () => {
           .state,
       ).toBe("cancelled");
 
-      const next = claimJob(cat.db, ["scan"])!;
+      const next = claimJob(cat.db)!;
       expect(next.generation).toBe(2);
       expect(
         await runScan(
@@ -63,7 +64,8 @@ describe("recoverInterrupted (T1.11)", () => {
           rootId,
           2,
         ),
-      ).toBe("complete");
+      ).toBe("walked");
+      expect(await runRanks(cat.db, rootId, 2)).toBe("complete");
       const media = cat.db
         .prepare("SELECT count(*) AS n FROM media WHERE rootId = ? AND generation = 2")
         .get(rootId);

@@ -96,7 +96,9 @@ function prefix(stream, tag) {
 
 function startWorker() {
   worker = spawn(process.execPath, [path.join(repo, "dist", "worker.js")], {
-    env,
+    // Decoding thumbnails uses libuv threads too. With the default 4, two running decodes would
+    // take half of the threads the scanner needs for its file system calls.
+    env: { UV_THREADPOOL_SIZE: "8", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   prefix(worker.stdout, "worker");

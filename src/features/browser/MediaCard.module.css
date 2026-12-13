@@ -1,0 +1,117 @@
+/* Heights here add up to the row height in gridLayout.ts. */
+.card {
+  width: 100%;
+  contain: layout style;
+}
+
+.box {
+  position: relative;
+  width: 100%;
+  height: var(--card-size);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--thumb);
+}
+
+.card:hover .box {
+  background: var(--raised);
+}
+
+/* Skeleton: a slow pulse, never a moving gradient (brand 7). Behind the badge, so that stays still. */
+.box.pending {
+  background: transparent;
+}
+
+.pending::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--thumb);
+  animation: pulse 1.2s var(--ease) infinite alternate;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending::before {
+    animation: none;
+  }
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.placeholderIcon {
+  display: inline-flex;
+}
+
+.badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--badge-bg);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  display: flex;
+  height: 18px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: pre;
+}
+
+.head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tail {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+}
+
+.folder {
+  height: 16px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: pre;
+}

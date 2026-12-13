@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "perf": "tsx tests/perf/measure.ts",
     "fixtures:basic": "tsx tests/fixtures/make-basic.ts",
     "fixtures:edge": "tsx tests/fixtures/make-edge.ts",
     "fixtures:large": "tsx tests/fixtures/make-large.ts"

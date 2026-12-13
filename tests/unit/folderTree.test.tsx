@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FolderTree } from "@/features/browser/FolderTree";
 import type { ChildrenResponse, FolderResponse, FolderSummary } from "@/shared/api";
+import { fakeLayout } from "../support/jsdomLayout";
 
 const summary = (id: string, name: string, hasChildren = false): FolderSummary => ({
   id,
@@ -35,22 +36,7 @@ const parents: Record<string, string[]> = {
 };
 
 beforeAll(() => {
-  // jsdom has no layout: every element measures 0 x 0, so the virtualiser would render no rows.
-  // Give elements a panel-sized box.
-  for (const prop of ["offsetHeight", "clientHeight"] as const) {
-    Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => 600 });
-  }
-  for (const prop of ["offsetWidth", "clientWidth"] as const) {
-    Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => 280 });
-  }
-  HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 280, 600);
-  HTMLElement.prototype.scrollTo = () => {};
-  // jsdom has no ResizeObserver either.
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  fakeLayout(280, 600);
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     const children = /\/api\/folders\/([^/]+)\/children$/.exec(url);

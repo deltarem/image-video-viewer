@@ -1,10 +1,10 @@
 import Database from "better-sqlite3";
-import { build } from "esbuild";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ReadPool } from "@/server/readPool/pool";
+import { buildReadPool } from "../support/readPool";
 
 let dir: string;
 let dbPath: string;
@@ -12,17 +12,7 @@ let pool: ReadPool;
 
 beforeAll(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), "lmv-pool-"));
-  // Bundle inside the project so the worker resolves better-sqlite3 from node_modules.
-  const entry = path.resolve("node_modules/.cache/lmv-test/read-pool.js");
-  await build({
-    entryPoints: [path.resolve("src/server/readPool/worker.ts")],
-    outfile: entry,
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    external: ["better-sqlite3"],
-    logLevel: "silent",
-  });
+  const entry = await buildReadPool("read-pool");
   dbPath = path.join(dir, "test.db");
   const db = new Database(dbPath);
   db.pragma("journal_mode = WAL");

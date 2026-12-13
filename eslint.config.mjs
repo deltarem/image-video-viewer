@@ -23,7 +23,14 @@ const config = [
   },
   {
     // CLI tools, spikes and fixture generators print progress on purpose.
-    files: ["scripts/**", "spikes/**", "tests/fixtures/**", "tests/e2e/**", "src/worker/**"],
+    files: [
+      "scripts/**",
+      "spikes/**",
+      "tests/fixtures/**",
+      "tests/e2e/**",
+      "tests/perf/**",
+      "src/worker/**",
+    ],
     rules: { "no-console": "off" },
   },
 ];

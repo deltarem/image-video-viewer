@@ -15,6 +15,12 @@ export type E2EFixtures = {
   deniedFolder: string;
   /** A root with 5,000 empty subfolders, for tree virtualisation (plan T1.17). */
   wideRoot: string;
+  /** 12,000 small photos in 120 folders: long enough to scan that tests can act meanwhile. */
+  bigRoot: string;
+  /** Two photos, one of them marked offline like a cloud placeholder (spec 6.7). */
+  onlineOnlyRoot: string;
 };
+
+export const BIG_FILE_COUNT = 12_000;
 
 export const WIDE_FOLDER_COUNT = 5000;

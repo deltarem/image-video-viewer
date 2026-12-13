@@ -1,16 +1,9 @@
 // Choosing a root, scan status and the folder tree (plan T1.15 to T1.18), with the stub picker.
-import { expect, test, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { E2E_FIXTURES_JSON, E2E_STUB_FILE, WIDE_FOLDER_COUNT, type E2EFixtures } from "./env";
-
-const fixtures = () => JSON.parse(readFileSync(E2E_FIXTURES_JSON, "utf8")) as E2EFixtures;
-
-async function stub(answer: object) {
-  await writeFile(E2E_STUB_FILE, JSON.stringify(answer));
-  await rm(`${E2E_STUB_FILE}.calls`, { force: true });
-}
+import { alert, chooseRoot, currentCrumb, fixtures, stub, treeItem } from "./app";
+import { E2E_STUB_FILE, WIDE_FOLDER_COUNT } from "./env";
 
 async function pickerCalls(): Promise<{ startAt: string | null }[]> {
   const text = await readFile(`${E2E_STUB_FILE}.calls`, "utf8").catch(() => "");
@@ -21,22 +14,6 @@ async function pickerCalls(): Promise<{ startAt: string | null }[]> {
         .map((l) => JSON.parse(l))
     : [];
 }
-
-async function chooseRoot(page: Page, folder: string) {
-  await stub({ status: "selected", path: folder, driveType: "Fixed" });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Choose root folder" }).click();
-  await expect(page.getByRole("tree", { name: "Folders" })).toBeVisible();
-}
-
-const treeItem = (page: Page, name: string) =>
-  page
-    .getByRole("treeitem")
-    .filter({ hasText: new RegExp(`^${name}( \\(couldn.t be opened\\))?$`) });
-// Scoped: Next.js adds its own role="alert" route announcer to every page.
-const alert = (page: Page) => page.getByRole("main").getByRole("alert");
-const currentCrumb = (page: Page) =>
-  page.getByRole("navigation", { name: "Folder path" }).locator("[aria-current=page]");
 
 test.describe("welcome and picker", () => {
   test("cancel leaves the welcome screen as it was", async ({ page }) => {
@@ -158,8 +135,8 @@ test.describe("dashboard", () => {
 
   test("a root with 5,000 folders keeps the tree small in the DOM (T1.17)", async ({ page }) => {
     await chooseRoot(page, fixtures().wideRoot);
-    await expect(page.getByRole("banner")).toContainText("0 items", { timeout: 20_000 });
-    await expect(page.getByRole("banner")).not.toContainText("Scanning");
+    await expect(page.getByRole("banner")).toContainText("0 items");
+    await expect(page.getByRole("banner")).not.toContainText("Scanning", { timeout: 20_000 });
     await expect(treeItem(page, "folder 0")).toBeVisible();
     const rendered = await page.getByRole("treeitem").count();
     expect(rendered).toBeLessThan(80);

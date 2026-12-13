@@ -54,7 +54,7 @@ describe("scanner on the edge fixture (U6)", () => {
         rootId,
         1,
       );
-      expect(outcome).toBe("complete");
+      expect(outcome).toBe("walked");
 
       const rows = mediaPaths(cat, rootId);
       expect(rows.map((r) => r.relativePath).sort()).toEqual([...manifest.media].sort());
@@ -100,10 +100,24 @@ describe("scanner on the edge fixture (U6)", () => {
         unknown
       >;
       expect(root).toMatchObject({
-        status: "complete",
+        status: "scanning", // the rank job completes it (spec 6.4)
+        ranksReady: 0,
         discoveredCount: manifest.media.length,
         skippedCount: manifest.skipped.length,
         onlineOnlyCount: 0,
+      });
+
+      // One speculative thumbnail job per item, in discovery order, in the lane of its kind.
+      const jobs = cat.db
+        .prepare(
+          `SELECT j.priority, j.lane = m.kind AS laneOk, m.seq FROM jobs j
+           JOIN media m ON m.id = j.mediaId WHERE j.type = 'thumbnail' ORDER BY j.id`,
+        )
+        .all() as { priority: number; laneOk: number; seq: number }[];
+      expect(jobs.map((j) => j.seq)).toEqual(rows.map((r) => r.seq));
+      expect(jobs.every((j) => j.priority === 3 && j.laneOk === 1)).toBe(true);
+      expect(cat.db.prepare("SELECT count(*) AS n FROM jobs WHERE type = 'rank'").get()).toEqual({
+        n: 1,
       });
     } finally {
       await cat.cleanup();
@@ -131,9 +145,12 @@ describe("scanner on the edge fixture (U6)", () => {
       };
       expect(root.onlineOnlyCount).toBe(online.length);
       const jobs = cat.db
-        .prepare("SELECT count(*) AS n FROM jobs WHERE type = 'thumbnail'")
-        .get() as { n: number };
-      expect(jobs.n).toBe(0);
+        .prepare(
+          `SELECT count(*) AS n, sum(m.availability = 'online_only') AS online
+           FROM jobs j JOIN media m ON m.id = j.mediaId WHERE j.type = 'thumbnail'`,
+        )
+        .get() as { n: number; online: number };
+      expect(jobs).toEqual({ n: rows.length - online.length, online: 0 });
     } finally {
       await cat.cleanup();
     }

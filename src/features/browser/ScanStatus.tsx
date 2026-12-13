@@ -11,13 +11,19 @@ import { Spinner } from "../ui/controls";
 export const statusKey = (rootId: string, generation: number) =>
   ["status", rootId, generation] as const;
 
+/** Until something is found the grid is empty, so look for the first items more often (target P1). */
+const FIRST_ITEMS_MS = 200;
+
 /** Polls scan status every second while scanning (spec 8.3, 9.8). */
 export function useScanStatus(rootId: string, generation: number) {
   return useQuery({
     queryKey: statusKey(rootId, generation),
     queryFn: ({ signal }) => apiGet<StatusResponse>(`/api/roots/${rootId}/status`, signal),
-    refetchInterval: (query) =>
-      query.state.data?.status === "scanning" || !query.state.data ? 1000 : false,
+    refetchInterval: ({ state: { data } }) => {
+      if (data && data.status !== "scanning") return false;
+      const started = data && data.discoveredCount > 0;
+      return started ? 1000 : FIRST_ITEMS_MS;
+    },
   });
 }
 

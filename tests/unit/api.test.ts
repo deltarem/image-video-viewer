@@ -18,10 +18,9 @@ import type {
   SessionResponse,
   StatusResponse,
 } from "@/shared/api";
-import { runScan } from "@/worker/scanner";
 import { makeBasicFixture, type BasicFixture } from "../fixtures/make-basic";
 import { makeEdgeFixture, removeEdgeFixture, type EdgeManifest } from "../fixtures/make-edge";
-import { noOnlineOnly, tempCatalogue, type TempCatalogue } from "../support/catalogue";
+import { scanAndRank, tempCatalogue, type TempCatalogue } from "../support/catalogue";
 
 const ORIGIN = "http://127.0.0.1:3210";
 
@@ -299,11 +298,7 @@ describe("status and folder routes (T1.13)", () => {
     const s = await newSession();
     await stub({ status: "selected", path: basic.root, driveType: "Fixed" });
     const root = (await (await pick(s)).json()) as PickResponse;
-    await runScan(
-      { db: serverDb(), isOnlineOnly: noOnlineOnly, appDataDir: cat.dataDir },
-      root.rootId,
-      1,
-    );
+    await scanAndRank(serverDb(), root.rootId);
     return { s, root };
   }
 
@@ -322,11 +317,7 @@ describe("status and folder routes (T1.13)", () => {
       sessionActiveRootId: root.rootId,
     });
 
-    await runScan(
-      { db: serverDb(), isOnlineOnly: noOnlineOnly, appDataDir: cat.dataDir },
-      root.rootId,
-      1,
-    );
+    await scanAndRank(serverDb(), root.rootId);
     status = (await (
       await statusRoute(request(url, { cookie: s.cookie }), params({ rootId: root.rootId }))
     ).json()) as StatusResponse;

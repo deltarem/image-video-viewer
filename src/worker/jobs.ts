@@ -2,6 +2,9 @@
 import { enqueueJob, insertRootFolder } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
 
+/** Each lane has its own concurrency limit (spec 11.1). "control" holds scan, rank and purge. */
+export type JobLane = "control" | "image" | "video";
+
 export type JobRow = {
   id: number;
   rootId: string;
@@ -13,18 +16,17 @@ export type JobRow = {
   attempts: number;
 };
 
-/** Atomically takes the next queued job (lowest priority number, then oldest). */
-export function claimJob(db: Db, types?: string[]): JobRow | null {
-  const typeFilter = types?.length ? `AND type IN (${types.map(() => "?").join(", ")})` : "";
+/** Atomically takes the lane's next queued job (lowest priority number, then oldest). */
+export function claimJob(db: Db, lane: JobLane = "control"): JobRow | null {
   const now = Date.now();
   const row = db
     .prepare(
       `UPDATE jobs SET state = 'running', attempts = attempts + 1, updatedAtMs = ?
-       WHERE id = (SELECT id FROM jobs WHERE state = 'queued' AND notBeforeMs <= ? ${typeFilter}
+       WHERE id = (SELECT id FROM jobs WHERE state = 'queued' AND lane = ? AND notBeforeMs <= ?
                    ORDER BY priority, id LIMIT 1)
        RETURNING *`,
     )
-    .get(now, now, ...(types ?? [])) as JobRow | undefined;
+    .get(now, lane, now) as JobRow | undefined;
   return row ?? null;
 }
 
@@ -39,17 +41,35 @@ export function finishJob(
   ).run(state, errorCode ?? null, Date.now(), id);
 }
 
+/** Puts a running job back in the queue, for a temporary failure. */
+export function retryJob(db: Db, id: number, delayMs: number): void {
+  const now = Date.now();
+  db.prepare(
+    "UPDATE jobs SET state = 'queued', notBeforeMs = ?, updatedAtMs = ? WHERE id = ? AND state = 'running'",
+  ).run(now + delayMs, now, id);
+}
+
+/** A file that was being decoded during this many crashes is given up as failed. */
+const MAX_THUMBNAIL_ATTEMPTS = 2;
+
 /**
- * Worker start-up (spec 3.1): jobs left running by a crashed worker are cancelled, and any root
- * still marked scanning without a queued scan starts again as a new generation (same as Refresh).
+ * Worker start-up (spec 3.1): control jobs left running by a crashed worker are cancelled, and any
+ * root still marked scanning without a queued scan starts again as a new generation (same as
+ * Refresh). Interrupted thumbnails are tried once more, in case one of them caused the crash.
  * Roots no session uses any more are retired.
  */
 export function recoverInterrupted(db: Db): { restarted: string[]; retired: string[] } {
-  return db.transaction(() => {
+  const recover = db.transaction(() => {
     const now = Date.now();
-    db.prepare("UPDATE jobs SET state = 'cancelled', updatedAtMs = ? WHERE state = 'running'").run(
-      now,
-    );
+    db.prepare(
+      `UPDATE media SET thumbnailState = 'failed' WHERE id IN
+         (SELECT mediaId FROM jobs WHERE state = 'running' AND type = 'thumbnail' AND attempts >= ?)`,
+    ).run(MAX_THUMBNAIL_ATTEMPTS);
+    db.prepare(
+      `UPDATE jobs SET updatedAtMs = ?, state = CASE
+         WHEN type != 'thumbnail' THEN 'cancelled' WHEN attempts >= ? THEN 'failed' ELSE 'queued' END
+       WHERE state = 'running'`,
+    ).run(now, MAX_THUMBNAIL_ATTEMPTS);
     const restarted: string[] = [];
     const retired: string[] = [];
     const scanning = db
@@ -57,7 +77,7 @@ export function recoverInterrupted(db: Db): { restarted: string[]; retired: stri
         `SELECT r.id, r.activeGeneration, r.displayName,
            EXISTS (SELECT 1 FROM sessions s WHERE s.activeRootId = r.id) AS inUse,
            EXISTS (SELECT 1 FROM jobs j WHERE j.rootId = r.id AND j.generation = r.activeGeneration
-                   AND j.type = 'scan' AND j.state = 'queued') AS queued
+                   AND j.type IN ('scan', 'rank') AND j.state = 'queued') AS queued
          FROM roots r WHERE r.status = 'scanning'`,
       )
       .all() as {
@@ -81,11 +101,16 @@ export function recoverInterrupted(db: Db): { restarted: string[]; retired: stri
            skippedCount = 0, onlineOnlyCount = 0, ranksReady = 0, restoreFolderId = NULL,
            scanStartedAtMs = ?, scanCompletedAtMs = NULL WHERE id = ?`,
       ).run(generation, now, r.id);
+      db.prepare(
+        `UPDATE jobs SET state = 'cancelled', updatedAtMs = ?
+         WHERE rootId = ? AND generation < ? AND state = 'queued' AND type != 'purge'`,
+      ).run(now, r.id, generation);
       insertRootFolder(db, r.id, generation, r.displayName);
       enqueueJob(db, r.id, generation, "scan", 0);
       enqueueJob(db, r.id, generation, "purge", 9);
       restarted.push(r.id);
     }
     return { restarted, retired };
-  })();
+  });
+  return recover.immediate();
 }

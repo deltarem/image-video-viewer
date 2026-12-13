@@ -6,6 +6,9 @@ import { commitNewRoot } from "@/server/catalogue/roots";
 import { closeServerDb, openCatalogue, type Db } from "@/server/db/open";
 import { displayNameFor } from "@/server/roots/validate";
 import { createSession, type SessionRow } from "@/server/session";
+import { closeServerThumbs } from "@/server/thumbs/cache";
+import { runRanks } from "@/worker/ranks";
+import { runScan, type ScanDeps } from "@/worker/scanner";
 
 export type TempCatalogue = {
   dataDir: string;
@@ -24,6 +27,7 @@ export async function tempCatalogue(): Promise<TempCatalogue> {
     cleanup: async () => {
       db.close();
       closeServerDb();
+      closeServerThumbs();
       await rm(dataDir, { recursive: true, force: true });
     },
   };
@@ -39,3 +43,20 @@ export function sessionWithRoot(
 }
 
 export const noOnlineOnly = async () => false;
+
+/** Walks a root and ranks it, as the worker does with its two jobs (spec 6.4). */
+export async function scanAndRank(
+  db: Db,
+  rootId: string,
+  options: Partial<ScanDeps> & { generation?: number } = {},
+): Promise<void> {
+  const { generation = 1, ...deps } = options;
+  const scan = await runScan(
+    { db, isOnlineOnly: noOnlineOnly, appDataDir: path.join(os.tmpdir(), "lmv-none"), ...deps },
+    rootId,
+    generation,
+  );
+  if (scan !== "walked") throw new Error(`scan ended as ${scan}`);
+  const ranks = await runRanks(db, rootId, generation);
+  if (ranks !== "complete") throw new Error(`ranking ended as ${ranks}`);
+}

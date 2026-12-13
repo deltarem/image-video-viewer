@@ -1,4 +1,5 @@
 // Request and response types shared by the server routes and the client (spec 8).
+import type { MediaKind } from "./mediaTypes";
 
 export type ActiveRoot = {
   rootId: string;
@@ -64,4 +65,36 @@ export type ChildrenResponse = {
   rootId: string;
   generation: number;
   folders: FolderSummary[];
+};
+
+export type MediaOrder = "discovery" | "natural";
+
+export type ThumbnailState = "pending" | "ready" | "failed" | "unavailable";
+
+export type MediaItem = {
+  id: string;
+  folderId: string;
+  name: string;
+  /** Folder of the file relative to the root, "" for the root itself. */
+  relativeFolder: string;
+  kind: MediaKind;
+  durationMs: number | null;
+  availability: "local" | "online_only";
+  thumbnailState: ThumbnailState;
+};
+
+/** One page of a folder's media (spec 8.4). Positions are one-based within the selection. */
+export type MediaPageResponse = {
+  items: MediaItem[];
+  firstPosition: number;
+  totalFound: number;
+  /** Media in the folder and everything below it, whatever `recursive` says (spec 9.7). */
+  totalInSubtree: number;
+  nextCursor: string | null;
+  previousCursor: string | null;
+  order: MediaOrder;
+  scanState: ScanStatus;
+  anchorPosition: number | null;
+  rootId: string;
+  generation: number;
 };
