@@ -90,11 +90,18 @@ describe.skipIf(!built)("launcher (T1.1)", () => {
       expect(
         db.prepare("SELECT name FROM sqlite_master WHERE name = 'leftover'").get(),
       ).toBeUndefined();
-      const beat = db
-        .prepare("SELECT value FROM service_state WHERE key = 'workerHeartbeatMs'")
-        .get() as { value: string } | undefined;
-      db.close();
-      expect(Date.now() - Number(beat?.value ?? 0)).toBeLessThan(10_000);
+      // "ready" is about the server. On a busy PC the worker can need a moment longer.
+      const sinceBeat = () => {
+        const beat = db
+          .prepare("SELECT value FROM service_state WHERE key = 'workerHeartbeatMs'")
+          .get() as { value: string } | undefined;
+        return Date.now() - Number(beat?.value ?? 0);
+      };
+      try {
+        await expect.poll(sinceBeat, { timeout: 20_000 }).toBeLessThan(10_000);
+      } finally {
+        db.close();
+      }
 
       const children = await childPids(launcher.pid!);
       expect(children.length).toBeGreaterThanOrEqual(2);

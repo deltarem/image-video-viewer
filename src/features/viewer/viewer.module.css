@@ -1,0 +1,261 @@
+/* The viewer is dark in both themes (brand 8.4). Shared controls inside it pick up these colours. */
+.dialog {
+  --text: var(--viewer-text);
+  --text-2: var(--viewer-text-2);
+  --text-muted: var(--viewer-text-2);
+  --hover: var(--viewer-control-hover);
+  --control-border: #737373;
+  --focus: var(--viewer-focus);
+  color-scheme: dark;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  background: var(--viewer-stage);
+  color: var(--viewer-text);
+}
+
+.dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 12px 0 16px;
+  background: var(--viewer-bar);
+}
+
+.title > * {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title h2 {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.title p {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--viewer-text-2);
+}
+
+.position {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.close {
+  justify-self: end;
+}
+
+.iconButton,
+.nav {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  color: var(--viewer-text);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease);
+}
+
+.iconButton {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+.nav {
+  position: absolute;
+  /* Centred on the stage, above the zoom bar. */
+  top: calc((100% - 48px) / 2);
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  border-radius: 50%;
+  background: var(--viewer-control);
+}
+
+.previous {
+  left: 12px;
+}
+
+.next {
+  right: 12px;
+}
+
+.iconButton:hover:not(:disabled),
+.nav:hover:not(:disabled) {
+  background: var(--viewer-control-hover);
+}
+
+.iconButton:disabled,
+.nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.body {
+  position: relative;
+  min-height: 0;
+}
+
+/* Stage and slides leave room for the zoom bar, also for videos, so nothing moves between them. */
+.stage,
+.slide {
+  position: absolute;
+  inset: 0 0 48px;
+  overflow: hidden;
+}
+
+.slide {
+  visibility: hidden;
+}
+
+.slide[data-active] {
+  visibility: visible;
+}
+
+.slide[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.slide[data-dragging] {
+  cursor: grabbing;
+}
+
+.picture {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  user-select: none;
+}
+
+.preview,
+.original {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.contained {
+  object-fit: contain;
+}
+
+.original {
+  opacity: 0;
+}
+
+.original[data-visible] {
+  opacity: 1;
+}
+
+.videoBox {
+  position: absolute;
+  inset: 0 72px;
+}
+
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--badge-bg);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  /* A picture that is there at once needs no spinner. */
+  animation: appear 0s 250ms backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+.message {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 0 88px;
+  text-align: center;
+}
+
+.message p {
+  margin: 0;
+  max-width: 48ch;
+}
+
+.messageIcon {
+  display: inline-flex;
+  color: var(--viewer-text-2);
+}
+
+.messageIcon svg {
+  width: 32px;
+  height: 32px;
+}
+
+.zoomBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 48px;
+  background: var(--viewer-bar);
+}
+
+.zoomLevel {
+  min-width: 5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

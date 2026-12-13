@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import { labelledImage } from "../fixtures/common";
 import { keepAwake } from "../support/keepAwake";
 import { makeBasicFixture } from "../fixtures/make-basic";
@@ -42,6 +43,23 @@ export default async function globalSetup() {
       ),
     );
   }
+  const viewerRoot = path.join(E2E_FIXTURES_DIR, "viewer");
+  await mkdir(viewerRoot, { recursive: true });
+  await copyFile(
+    path.join(edge.root, "video", "long-10min.mp4"),
+    path.join(viewerRoot, "a long.mp4"),
+  );
+  const photo = await labelledImage("12 MP", { width: 4000, height: 3000, hue: 200 });
+  await writeFile(path.join(viewerRoot, "b photo.jpg"), photo);
+  await writeFile(
+    path.join(viewerRoot, "c small.jpg"),
+    await labelledImage("small", { width: 300, height: 200 }),
+  );
+  // Orientation 6: stored as landscape, shown as portrait.
+  await writeFile(
+    path.join(viewerRoot, "d sideways.jpg"),
+    await sharp(photo).withMetadata({ orientation: 6 }).toBuffer(),
+  );
   const onlineOnlyRoot = path.join(E2E_FIXTURES_DIR, "online-only");
   await mkdir(onlineOnlyRoot, { recursive: true });
   for (const name of ["cloud.jpg", "local.jpg"])
@@ -57,6 +75,7 @@ export default async function globalSetup() {
     deniedFolder: path.join(edge.root, "denied"),
     wideRoot,
     bigRoot,
+    viewerRoot,
     onlineOnlyRoot,
   };
   await writeFile(E2E_FIXTURES_JSON, JSON.stringify(fixtures, null, 2));

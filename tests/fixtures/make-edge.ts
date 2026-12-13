@@ -165,13 +165,19 @@ export async function makeEdgeFixture(base: string): Promise<EdgeManifest> {
     "broken/png-named.jpg",
     "broken/not-video.mp4",
   );
-  broken.push("broken/truncated.jpg", "broken/zero.jpg", "broken/not-video.mp4");
+  // truncated.jpg is not among them: the part that is there can be shown.
+  broken.push("broken/zero.jpg", "broken/not-video.mp4");
 
   // Files the scanner must ignore.
   await writeFileEnsured(path.join(root, "ignored/readme.txt"), "not media\n");
   await writeFileEnsured(path.join(root, "ignored/raw.CR2"), Buffer.from("not supported"));
   await writeFileEnsured(path.join(root, "ignored/clip.avi"), Buffer.from("not supported"));
-  ignored.push("ignored/readme.txt", "ignored/raw.CR2", "ignored/clip.avi");
+  // What macOS leaves next to a photo on a drive it did not format.
+  await writeFileEnsured(
+    path.join(root, "ignored/._photo.jpg"),
+    Buffer.concat([Buffer.from("0005160700020000", "hex"), Buffer.alloc(4088)]),
+  );
+  ignored.push("ignored/readme.txt", "ignored/raw.CR2", "ignored/clip.avi", "ignored/._photo.jpg");
 
   // A path longer than 260 characters.
   let longPath = false;
@@ -209,7 +215,7 @@ export async function makeEdgeFixture(base: string): Promise<EdgeManifest> {
       "-f",
       "lavfi",
       "-i",
-      "testsrc2=size=640x360:rate=10:duration=600",
+      "testsrc2=size=640x360:rate=5:duration=600",
       "-f",
       "lavfi",
       "-i",
@@ -269,6 +275,31 @@ export async function makeEdgeFixture(base: string): Promise<EdgeManifest> {
       ]);
       media.push("video/vp9.webm");
       caps.vp9 = true;
+    }
+    // Sound plays but no picture appears, and no error event fires (spike S4, test E10).
+    const tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-shortest"];
+    const clip = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=3"];
+    const unplayable = {
+      "mpeg4.mp4": ["-c:v", "mpeg4", "-q:v", "5", "-c:a", "aac"],
+      "prores.mov": ["-c:v", "prores_ks", "-c:a", "pcm_s16le"],
+    };
+    for (const [name, codecs] of Object.entries(unplayable)) {
+      await mkdir(path.join(root, "unplayable"), { recursive: true });
+      await ffmpeg([...clip, ...tone, ...codecs, path.join(root, "unplayable", name)]);
+      media.push(`unplayable/${name}`);
+    }
+    // Pages of 100 that begin and end with a video (test E4).
+    for (let i = 1; i <= 205; i++) {
+      const name = `mixed/item-${String(i).padStart(3, "0")}`;
+      const video = i === 101 || i === 200;
+      const rel = `${name}.${video ? "mp4" : "jpg"}`;
+      if (video) await copyFile(SAMPLE_MP4, path.join(root, rel));
+      else
+        await writeFileEnsured(
+          path.join(root, rel),
+          i === 100 || i === 201 ? await labelledImage(`#${i}`) : small,
+        );
+      media.push(rel);
     }
   } else {
     console.warn("FFmpeg or sample assets missing: video entries skipped.");

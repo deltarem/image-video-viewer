@@ -14,8 +14,9 @@ const MAX_IMAGE_BYTES = 512 * 1024 * 1024;
 export type VideoTools = { ffmpeg: string; ffprobe: string };
 
 function encode(input: Buffer): Promise<Buffer> {
-  // "error" still rejects truncated files but accepts the harmless warnings many cameras cause.
-  return sharp(input, { failOn: "error" })
+  // A photo that was cut off while copying still shows the part that is there, as in the browser.
+  // Files without any picture data are rejected whatever this says.
+  return sharp(input, { failOn: "none" })
     .timeout({ seconds: IMAGE_TIMEOUT_S })
     .autoOrient()
     .resize(SIZE, SIZE, { fit: "inside", withoutEnlargement: true })

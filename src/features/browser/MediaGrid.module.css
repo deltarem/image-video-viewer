@@ -24,6 +24,7 @@
 .cell {
   min-width: 0;
   outline: none;
+  cursor: pointer;
 }
 
 /* The ring goes around the thumbnail box only (brand 8.3). */

@@ -160,6 +160,13 @@
   animation: spin 900ms linear infinite;
 }
 
+.spinnerLarge {
+  composes: spinner;
+  width: 24px;
+  height: 24px;
+  border-width: 3px;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

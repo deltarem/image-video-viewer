@@ -16,17 +16,24 @@ export type JobRow = {
   attempts: number;
 };
 
+/** Thumbnail jobs above this number are background work, which waits while a viewer is open (spec 10.2). */
+const LAST_REQUESTED_PRIORITY = 2;
+
 /** Atomically takes the lane's next queued job (lowest priority number, then oldest). */
 export function claimJob(db: Db, lane: JobLane = "control"): JobRow | null {
   const now = Date.now();
+  const viewing =
+    lane !== "control" &&
+    db.prepare("SELECT 1 FROM sessions WHERE viewerLeaseUntilMs > ? LIMIT 1").get(now);
   const row = db
     .prepare(
       `UPDATE jobs SET state = 'running', attempts = attempts + 1, updatedAtMs = ?
        WHERE id = (SELECT id FROM jobs WHERE state = 'queued' AND lane = ? AND notBeforeMs <= ?
+                     AND priority <= ?
                    ORDER BY priority, id LIMIT 1)
        RETURNING *`,
     )
-    .get(now, lane, now) as JobRow | undefined;
+    .get(now, lane, now, viewing ? LAST_REQUESTED_PRIORITY : 99) as JobRow | undefined;
   return row ?? null;
 }
 

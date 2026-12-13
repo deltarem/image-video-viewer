@@ -1,7 +1,7 @@
 "use client";
 
 // Loads one preview (spec 9.5): 202 means "still being made", so ask again with growing pauses.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MediaItem } from "@/shared/api";
 
 const BACKOFF_MS = [200, 400, 800, 1600, 3000];
@@ -25,23 +25,32 @@ type Loaded = {
   durationMs: number | null;
 };
 
-const sleep = (ms: number, signal: AbortSignal) =>
+export type ThumbnailPriority = "active" | "neighbour" | "visible";
+
+/** What a running poll reads: the priority may rise while it waits. */
+type Poll = { priority: ThumbnailPriority; askNow: () => void };
+
+const sleep = (ms: number, signal: AbortSignal, poll: Poll) =>
   new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
+    const done = () => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", done);
       resolve();
-    });
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+    poll.askNow = done;
   });
 
 async function load(
   id: string,
   signal: AbortSignal,
+  poll: Poll,
 ): Promise<{ blob: Blob; durationMs: number | null } | null> {
   let errors = 0;
   for (let attempt = 0; !signal.aborted; attempt++) {
     try {
-      const res = await fetch(`/api/media/${id}/thumbnail`, {
+      const res = await fetch(`/api/media/${id}/thumbnail?priority=${poll.priority}`, {
         signal,
         cache: "no-store",
         credentials: "same-origin",
@@ -56,13 +65,18 @@ async function load(
     } catch {
       if (!signal.aborted && ++errors >= MAX_ERRORS) return null;
     }
-    await sleep(BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]!, signal);
+    await sleep(BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]!, signal, poll);
   }
   return null;
 }
 
 /** `scrolling`: whether the list was moving when the card appeared. */
-export function useThumbnail(item: MediaItem, scrolling: boolean): Thumbnail {
+export function useThumbnail(
+  item: MediaItem,
+  scrolling: boolean,
+  priority: ThumbnailPriority = "visible",
+): Thumbnail {
+  const polling = useRef<Poll>({ priority, askNow: () => {} });
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [waiting, setWaiting] = useState(scrolling);
   const [directFailed, setDirectFailed] = useState(false);
@@ -76,6 +90,13 @@ export function useThumbnail(item: MediaItem, scrolling: boolean): Thumbnail {
   const direct = wanted && item.thumbnailState === "ready" && !directFailed;
   const poll = wanted && !direct && !waiting;
 
+  // A neighbour that becomes the active slide asks again at once instead of after its pause.
+  useEffect(() => {
+    if (polling.current.priority === priority) return;
+    polling.current.priority = priority;
+    polling.current.askNow();
+  }, [priority]);
+
   useEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => setWaiting(false), SCROLLING_DELAY_MS);
@@ -86,7 +107,7 @@ export function useThumbnail(item: MediaItem, scrolling: boolean): Thumbnail {
     if (!poll) return;
     const abort = new AbortController();
     let url: string | null = null;
-    void load(id, abort.signal).then((result) => {
+    void load(id, abort.signal, polling.current).then((result) => {
       if (abort.signal.aborted) return;
       if (result) url = URL.createObjectURL(result.blob);
       setLoaded({

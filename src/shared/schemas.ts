@@ -35,4 +35,6 @@ export const ThumbnailQuery = z
   .object({ priority: z.enum(["active", "neighbour", "visible"]).default("visible") })
   .strict();
 
+export const ViewerBody = z.object({ open: z.boolean() }).strict();
+
 export const PickBody = z.object({ startAt: z.literal("lastFailed").optional() }).strict();

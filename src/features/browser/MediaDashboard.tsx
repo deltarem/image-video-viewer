@@ -196,6 +196,7 @@ function Dashboard({
               ranksReady={status.data.ranksReady}
               discoveredCount={status.data.discoveredCount}
               onIncludeSubfolders={() => setIncludeSubfolders(true)}
+              onChangeRoot={picker.pick}
             />
           ) : null}
         </main>

@@ -17,6 +17,8 @@ export type E2EFixtures = {
   wideRoot: string;
   /** 12,000 small photos in 120 folders: long enough to scan that tests can act meanwhile. */
   bigRoot: string;
+  /** A 10-minute video, a 12-megapixel photo, a small one and one stored sideways. */
+  viewerRoot: string;
   /** Two photos, one of them marked offline like a cloud placeholder (spec 6.7). */
   onlineOnlyRoot: string;
 };

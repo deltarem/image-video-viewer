@@ -34,6 +34,16 @@ export function createSession(db: Db): SessionRow {
   return row;
 }
 
+/** The browser renews the lease every 10 s, so a crashed tab stops counting soon (spec 10.2). */
+export const VIEWER_LEASE_MS = 30_000;
+
+export function setViewerLease(db: Db, sessionId: string, open: boolean): void {
+  db.prepare("UPDATE sessions SET viewerLeaseUntilMs = ? WHERE id = ?").run(
+    open ? Date.now() + VIEWER_LEASE_MS : 0,
+    sessionId,
+  );
+}
+
 export function readCookie(header: string | null, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(";")) {

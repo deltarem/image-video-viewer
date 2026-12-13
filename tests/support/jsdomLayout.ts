@@ -18,4 +18,32 @@ export function fakeLayout(width: number, height: number): void {
   };
 }
 
+/** <dialog>, <video> and image decoding, which jsdom does not implement. */
+export function fakeViewerElements(size: { width: number; height: number }): void {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+    close(this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    },
+  });
+  for (const method of ["pause", "load"] as const)
+    HTMLMediaElement.prototype[method] = function () {
+      media.calls.push(method);
+    };
+  Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", {
+    configurable: true,
+    get: () => size.width,
+  });
+  Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", {
+    configurable: true,
+    get: () => size.height,
+  });
+  HTMLImageElement.prototype.decode = async () => {};
+}
+
+export const media = { calls: [] as string[] };
+
 export const urls = { created: 0, revoked: 0 };

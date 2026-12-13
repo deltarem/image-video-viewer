@@ -76,8 +76,8 @@ test("empty folders say so, and offer subfolders when those hold media", async (
 test("broken files end in a labelled placeholder", async ({ page }, testInfo) => {
   await chooseRoot(page, fixtures().edgeRoot);
   await selectFolder(page, "broken");
-  await expect(page.getByText("Preview unavailable")).toHaveCount(3, { timeout: 30_000 });
-  await expect(page.locator("[data-state=ready] img")).toHaveCount(1);
+  await expect(page.getByText("Preview unavailable")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.locator("[data-state=ready] img")).toHaveCount(2);
   await page.screenshot({ path: testInfo.outputPath("grid-broken.png") });
 });
 

@@ -3,10 +3,13 @@
 //   lmv:first-thumbnail        picker answer to the first preview on screen (P1)
 //   lmv:first-thumbnail-click  the same, from the click that opened the picker
 //   lmv:folder-row             folder selection to a fully painted first row (P2)
+//   lmv:viewer-open            click on a card to its preview in the viewer (P3a)
+//   lmv:viewer-slide           Previous or Next to the new slide's preview (P3b)
 
 let pickClicked: number | null = null;
 let pickAnswered: number | null = null;
 let folder: { at: number; settled: Set<number> } | null = null;
+let viewer: { name: string; at: number } | null = null;
 
 export function markPickClicked(): void {
   pickClicked = performance.now();
@@ -20,6 +23,19 @@ export function markPicked(): void {
 
 export function markFolderSelected(): void {
   folder = { at: performance.now(), settled: new Set() };
+}
+
+export function markViewer(what: "open" | "slide"): void {
+  viewer = { name: `lmv:viewer-${what}`, at: performance.now() };
+}
+
+/** The active slide shows its preview, with the viewer's controls around it. */
+export function viewerSettled(): void {
+  if (!viewer) return;
+  const { name, at } = viewer;
+  viewer = null;
+  // Not the callback's own time: that is the start of the frame, which can be before the key press.
+  requestAnimationFrame(() => measure(name, at, performance.now()));
 }
 
 function measure(name: string, start: number, end: number): void {

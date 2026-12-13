@@ -269,6 +269,7 @@ A successful root change clears the client's tree, grid, carousel and all cached
 - Extensions, case-insensitive: `.jpg .jpeg .jpe .png .webp .gif .mp4 .m4v .webm .mov`. **[Decision]** `.jpe` and `.m4v` are included as common aliases of listed formats.
 - Skip entries where `Dirent.isSymbolicLink()` is true (Windows junctions report as links in Node). Record them in `skipped` with reason `link`.
 - **[Decision]** At a drive root, silently ignore `$RECYCLE.BIN` and `System Volume Information`. They are not reported as skipped.
+- **[Decision, phase 3]** Silently ignore files whose name starts with `._`. macOS writes them next to each photo on drives it did not format. They hold metadata (4 KB in the archives checked) and no picture, and would show up as broken photos.
 - Record every folder, including empty ones. Set `scanState = scanned` once its entries are read.
 - For each matching file, also call `isOnlineOnly` (6.7) and store `availability`.
 - Insert media in batches of up to 200 rows or every 100 ms, whichever comes first. Each batch is one short transaction that also updates `roots.discoveredCount` and the affected folders' `hasChildren` and `directCount`.
@@ -384,7 +385,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/folders/{folderId}/children` | `{ folders: [{ id, name, relativePath, hasChildren, scanState, skipReason }] }` in natural order. tech.md's "expansion state" is read as `hasChildren` and `scanState`; expansion itself is client state. |
 | `GET /api/folders/{folderId}/media` | See 8.4 |
 | `GET /api/media/{id}/thumbnail` | Query `priority=active\|neighbour\|visible` (default `visible`). 200 `image/webp`, with `X-Duration-Ms` for a video whose duration is known; 202 with `Retry-After: 1` while queued (and raises job priority); 422 `thumbnail_failed`, `video_tools_unavailable` or `online_only`; 404 `not_found` or `file_unavailable` |
-| `GET` or `HEAD /api/media/{id}/content` | Original bytes, see 12.2. 422 `online_only` for online-only files |
+| `GET` or `HEAD /api/media/{id}/content` | Original bytes, see 12.2. 422 `online_only` for online-only files; 415 `unsupported_media` when the signature is not in 11.5; 404 `not_found` or `file_unavailable` |
 | `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
 | `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
 
@@ -567,7 +568,7 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 
 1. Save: opener ID, grid scroll offset, rootId, generation, folderId, recursive, order.
 2. Open a native `<dialog>` with `showModal()` straight away. Label it with `aria-labelledby` pointing at the filename heading.
-3. Show the opener's thumbnail at once, using the card's object URL. The card does not revoke that URL while the dialog holds it.
+3. Show the opener's thumbnail at once. The viewer loads it itself, from the same address as the card, so the two do not depend on each other.
 4. Move focus to **Close**.
 5. Announce "`<filename>`, `<position>`" in a polite live region.
 6. Call `PUT /api/session/viewer {open:true}`.
@@ -576,7 +577,8 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 
 - Requests for the active item use `priority=active`; the two neighbours use `priority=neighbour`.
 - While the viewer lease is valid the worker does not start priority-3 (speculative) jobs. The client renews the lease every 10 s; it expires 30 s after the last renewal, so a crashed tab cannot block work.
-- Full-size neighbours are never preloaded. Adjacent videos are never preloaded.
+- The neighbours' slides are in the DOM but hidden, with only their thumbnail, so a slide change shows a picture in the next frame. Full-size neighbours are never preloaded. Adjacent videos are never preloaded.
+- **[Decision, phase 3]** The original is requested 120 ms after a slide appears. Holding an arrow key down would otherwise open a file for every slide that passes.
 
 ### 10.3 Contents
 
@@ -585,8 +587,8 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 | Header | Filename (heading), relative folder, position text, **Close** |
 | Position text | `100 of 12,450`. During scanning: `100 of 145 found so far`. |
 | Navigation | **Previous** and **Next** buttons at the sides, plus ArrowLeft and ArrowRight |
-| Image | `<img>` of `/api/media/{id}/content`, fitted inside the dialog, never upscaled past natural size at fit. Until the original has decoded (`img.decode()`), the thumbnail is shown scaled to the fitted slide size, then the original replaces it in place. This is the "upgrade in place" step from Intend.md. Zoom controls: **Zoom in**, **Zoom out**, **Reset**. Mouse wheel zooms around the pointer. Drag pans when zoomed. Keys `+`, `-`, `0`. Zoom range: fit to 8×. Zoom resets on each slide. Browser EXIF orientation (`image-orientation: from-image`) applies. |
-| Video | `<video controls preload="metadata" poster={thumbnail}>`. No autoplay. Native controls supply play, pause, seek, volume and fullscreen. |
+| Image | `<img>` of `/api/media/{id}/content`, fitted inside the dialog, never upscaled past natural size at fit. Until the original has decoded (`img.decode()`), the thumbnail is shown scaled to the fitted slide size, then the original replaces it in place. This is the "upgrade in place" step from Intend.md. Zoom controls: **Zoom in**, **Zoom out**, **Reset**. Mouse wheel zooms around the pointer. Drag pans when zoomed. Keys `+`, `-`, `0`. Zoom range: fit to 8×; the percentage shown is relative to fit, so every photo starts at 100%. Zoom resets on each slide. Browser EXIF orientation (`image-orientation: from-image`) applies. |
+| Video | `<video controls preload="metadata" poster={thumbnail}>`. No autoplay. Native controls supply play, pause, seek, volume and fullscreen. The video fills the stage between **Previous** and **Next** at its own proportions, so small videos are enlarged. |
 
 ### 10.4 Navigation rules
 
@@ -594,18 +596,19 @@ Tabs share one session and one active root. Opening several tabs is allowed and 
 - Previous is disabled at position 1. Next is disabled at the last position. Both are disabled for a single item.
 - While scanning, Next at the current end is disabled and becomes enabled when a status poll shows more items in the selection. The carousel re-checks on each poll.
 - Arrow keys navigate only when the event target is not inside the `<video>` element or a form control, the image is at fit zoom, and the event is not already handled. When the image is zoomed, arrow keys pan.
-- Escape is left to the native dialog. In fullscreen the browser uses the first Escape to exit fullscreen, and the dialog stays open.
+- Escape is left to the native dialog. In fullscreen the browser uses the first Escape to exit fullscreen, and the dialog stays open. If the key reaches the page while something is fullscreen, the viewer only leaves fullscreen.
+- When a focused button becomes disabled or disappears (Next at the last item, Reset at 100%), focus moves to the dialog itself. The arrow keys keep working and a repeated Enter does nothing.
 
 ### 10.5 Page handling
 
-- The carousel reads from the grid's page cache when the page exists. Otherwise it fetches using `previousCursor`, `nextCursor` or `position`.
+- The carousel and the grid share one page cache. A page that is missing is fetched by `position`.
 - When the requested position is within 5 items of a loaded page edge, prefetch the adjacent page.
 - The carousel's own cache keeps only the current page and its two neighbours.
 
 ### 10.6 Rapid input
 
 - `requestedPosition` updates on every input, separate from the displayed slide.
-- Each load gets an incrementing request number. Responses with an older number are ignored. Obsolete fetches are aborted.
+- **[Decision, phase 3]** Pages are stored under their position and thumbnails under their item, so a late answer can only fill the place it was asked for and needs no request number. Obsolete fetches are aborted.
 - On each change: clear the previous frame, update the position text, show the filename if known, and show a loading indicator until the preview arrives. Controls stay active.
 - The carousel always settles on the last requested position.
 
@@ -629,6 +632,8 @@ On slide change and on close:
 | Online-only file (422 `online_only`) | "This file is stored online only. Make it available offline in OneDrive to view it." No request for the original is made. |
 
 A MOV file with a valid thumbnail is not assumed to be playable. Only the `<video>` element's behaviour decides. Do not use `canPlayType()` to filter: it returns an empty string for `video/quicktime` in Edge and Chrome, yet H.264 and HEVC MOV files play (spike S4).
+
+`<img>` and `<video>` only report that something failed. The viewer then sends a `HEAD` request for the original: 404 means unavailable, 422 online-only, anything else a format the browser cannot show. **Refresh** in the second message arrives with plan T4.1; until then the message offers **Change root**.
 
 ### 10.9 Closing
 
@@ -669,6 +674,7 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 
 - Rotate by EXIF orientation, resize to fit inside 360 × 360 without enlargement, encode WebP quality 75.
 - Animated GIF and WebP: first frame only.
+- **[Decision, phase 3]** A photo that ends too early, for example after an interrupted copy, gets a preview of the part that is there. A file without any picture data fails.
 - Before decoding, check the file signature (11.5). Limit input pixels to 268 million (Sharp default) and time out after 15 s. A failure sets `thumbnailState = failed`.
 
 ### 11.4 Video (FFprobe and FFmpeg)

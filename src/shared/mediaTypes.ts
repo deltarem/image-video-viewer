@@ -17,7 +17,11 @@ export function extensionOf(name: string): string {
   return dot <= 0 ? "" : name.slice(dot).toLowerCase();
 }
 
+/** macOS keeps metadata next to each file on foreign drives: "._IMG_1.jpg" holds no picture. */
+const MACOS_SIDECAR = "._";
+
 export function mediaKind(name: string): MediaKind | null {
+  if (name.startsWith(MACOS_SIDECAR)) return null;
   const ext = extensionOf(name);
   if (IMAGE_EXTENSIONS.has(ext)) return "image";
   if (VIDEO_EXTENSIONS.has(ext)) return "video";

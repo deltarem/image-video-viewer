@@ -75,10 +75,10 @@ export function Banner({
   );
 }
 
-export function Spinner({ label }: { label?: string }) {
+export function Spinner({ label, large = false }: { label?: string; large?: boolean }) {
   return (
     <span
-      className={styles.spinner}
+      className={large ? styles.spinnerLarge : styles.spinner}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}

@@ -204,26 +204,26 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ### 7.1 Streaming
 
-- [ ] **T3.1 Range parser.** Spec 12.2 rules and test U2.
+- [x] **T3.1 Range parser.** Spec 12.2 rules and test U2.
   Done when: U2 passes.
-- [ ] **T3.2 `GET`/`HEAD /api/media/{id}/content`.** Built on S3: path safety, signature MIME, 200/206/416, handle closed on abort including requests aborted before the stream exists (spec 12.2), `online_only`. Reuse `spikes/s3-browser.ts` as the handle-leak check (removed with the spike routes in phase 1; restore it from git commit `7edad0c`).
+- [x] **T3.2 `GET`/`HEAD /api/media/{id}/content`.** Built on S3: path safety, signature MIME, 200/206/416, handle closed on abort including requests aborted before the stream exists (spec 12.2), `online_only`. Reuse `spikes/s3-browser.ts` as the handle-leak check (removed with the spike routes in phase 1; restore it from git commit `7edad0c`).
   Spec 12. Done when: E11 passes and handle counts return to zero after 1,000 seeks.
 
 ### 7.2 Carousel
 
-- [ ] **T3.3 useCarousel.** Frozen selection, requested versus displayed position, request numbers, aborts, page cache (current plus two neighbours), prefetch within 5 items of an edge, live total during scans.
+- [x] **T3.3 useCarousel.** Frozen selection, requested versus displayed position, request numbers, aborts, page cache (current plus two neighbours), prefetch within 5 items of an edge, live total during scans.
   Spec 10.4 to 10.6. Done when: C4 and C5 pass.
-- [ ] **T3.4 MediaCarouselDialog.** Native `<dialog>`, top bar, position text, Previous/Next, focus on Close, live region, viewer lease (`PUT /api/session/viewer`), messages.
+- [x] **T3.4 MediaCarouselDialog.** Native `<dialog>`, top bar, position text, Previous/Next, focus on Close, live region, viewer lease (`PUT /api/session/viewer`), messages.
   Spec 10.1 to 10.3, 10.8. Brand 8.4. Done when: E14 passes.
-- [ ] **T3.5 ImageViewer.** Fit without upscaling, scaled thumbnail then original after `decode()`, zoom buttons, wheel zoom around the pointer, drag pan, keys `+ - 0`, reset per slide, arrow keys pan while zoomed.
+- [x] **T3.5 ImageViewer.** Fit without upscaling, scaled thumbnail then original after `decode()`, zoom buttons, wheel zoom around the pointer, drag pan, keys `+ - 0`, reset per slide, arrow keys pan while zoomed.
   Spec 10.3, 10.4. Done when: C6 passes for images.
-- [ ] **T3.6 VideoPlayer.** Native controls, thumbnail poster, `preload="metadata"`, no autoplay, error message (including `videoWidth === 0` after metadata, spec 10.8), release on change and close, one element at a time.
+- [x] **T3.6 VideoPlayer.** Native controls, thumbnail poster, `preload="metadata"`, no autoplay, error message (including `videoWidth === 0` after metadata, spec 10.8), release on change and close, one element at a time.
   Spec 10.3, 10.7, 10.8. Done when: C6 passes for video and E10 passes.
-- [ ] **T3.7 Close behaviour.** Return to the last viewed item, exact offset when unchanged, apply deferred reorder, focus after mount.
+- [x] **T3.7 Close behaviour.** Return to the last viewed item, exact offset when unchanged, apply deferred reorder, focus after mount.
   Spec 10.9. Done when: E6, E7 and E15 pass.
-- [ ] **T3.8 Boundary and stress tests.** Page crossing 100/101 both ways with image and video, first and last items, single item, broken file, 20 rapid Next presses from item 95, Escape in fullscreen.
+- [x] **T3.8 Boundary and stress tests.** Page crossing 100/101 both ways with image and video, first and last items, single item, broken file, 20 rapid Next presses from item 95, Escape in fullscreen.
   Done when: E4, E5 and E13 pass.
-- [ ] **T3.9 Online-only in the viewer.** Message without requesting the original.
+- [x] **T3.9 Online-only in the viewer.** Message without requesting the original.
   Spec 10.8. Done when: E17 passes fully.
 
 **Phase 3 exit:** U2, U4, U9, C4 to C6, E4 to E7, E10, E11, E13 to E15 and E17 pass.
@@ -232,7 +232,7 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ## 8. Phase 4: Hardening
 
-- [ ] **T4.1 Refresh.** New generation, `restorePath` and `restoreFolderId`, "Looking for…" text, fallback to the root with a notice, purge of the old generation.
+- [ ] **T4.1 Refresh.** The **Refresh** button in the viewer's "file unavailable" message (spec 10.8). New generation, `restorePath` and `restoreFolderId`, "Looking for…" text, fallback to the root with a notice, purge of the old generation.
   Spec 6.5. Done when: E8 passes.
 - [ ] **T4.2 Unavailable files and lost root.** `file_unavailable` in grid and viewer, root failure banner, scanner stop on a disconnected drive.
   Spec 6.2, 9.7, 10.8. Done when: E9 passes with a real USB drive pulled mid-session (manual) and a deleted file (automated).

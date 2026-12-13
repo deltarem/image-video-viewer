@@ -1,6 +1,6 @@
 # Local Media Viewer
 
-Browse a local photo and video archive on Windows without importing or changing files. Status: phase 2 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse it as a grid of previews; opening a photo or video comes next); see [docs/status.md](docs/status.md).
+Browse a local photo and video archive on Windows without importing or changing files. Status: phase 3 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse previews, open photos and videos); see [docs/status.md](docs/status.md).
 
 ## Requirements
 
@@ -30,7 +30,7 @@ The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and del
 | `npm run perf -- <folder>` | Measures the first preview and folder-click times on an archive. Needs `npm run build` first. |
 | `npm run lint` / `npm run typecheck` / `npm run format` | Code checks |
 
-Opt-in checks: `LMV_REAL_PICKER=1 npm test` drives the real folder dialog (it opens on screen; close any folder dialog of the app first); `LMV_LARGE_ARCHIVE=<folder> npm run test:e2e` scans a large archive in the browser.
+Opt-in checks: `LMV_REAL_PICKER=1 npm test` drives the real folder dialog (it opens on screen; close any folder dialog of the app first); `LMV_LARGE_ARCHIVE=<folder> npm run test:e2e` scans a large archive in the browser; `LMV_SEEKS=1000 npm run test:e2e` runs the long video seeking check.
 
 ## Test fixtures
 

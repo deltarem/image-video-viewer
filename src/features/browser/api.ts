@@ -28,10 +28,18 @@ export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<T> {
   return parse<T>(await fetch(url, { signal, cache: "no-store", credentials: "same-origin" }));
 }
 
-export async function apiPost<T>(url: string, csrfToken: string, body: unknown = {}): Promise<T> {
+export const apiPost = <T>(url: string, csrfToken: string, body: unknown = {}) =>
+  apiSend<T>("POST", url, csrfToken, body);
+
+export async function apiSend<T>(
+  method: "POST" | "PUT",
+  url: string,
+  csrfToken: string,
+  body: unknown,
+): Promise<T> {
   return parse<T>(
     await fetch(url, {
-      method: "POST",
+      method,
       cache: "no-store",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },

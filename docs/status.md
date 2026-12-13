@@ -2,58 +2,53 @@
 
 Last updated: 2026-12-13
 
-## Current phase: 2, queries, ranks, thumbnails and grid
+## Current phase: 3, viewer and streaming
 
-Phase 2 is done. You can choose a folder and browse everything in it as a grid of previews, while the scan is still running. Opening a photo or video is phase 3, so clicking a card only focuses it.
+Phase 3 is done. Click a photo or video in the grid (or press Enter) to open it full size, and move on with Previous, Next or the arrow keys. Photos can be zoomed and dragged; videos play and seek with the browser's own controls.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| T2.1 to T2.5 Media queries, ranks, cursors, media route | Done | U5, U7 and U8 pass. The four rows of spec 9.4 are tested through the API. Ranking 30,000 items takes 0.6 to 0.9 s. |
-| T2.6 Thumbnail cache | Done | Hits, eviction order, a crash during a write and a damaged index are tested. |
-| T2.7 File signatures and path safety | Done | U3 and U4 pass. |
-| T2.8, T2.9 Image and video thumbnails | Done | Every file in the edge fixture ends in `ready` or `failed`. Without FFmpeg (cards part of M4), photos work and videos show a generic card. |
-| T2.10, T2.11 Scheduling and thumbnail route | Done | A visible card overtakes 1,000 queued background jobs. Each response code is tested. |
-| T2.12 to T2.14 Grid data, grid, cards | Done | C3 passes. Late answers from another folder never appear. At most 99 cards in the DOM at 1920 x 1080. |
-| T2.15 Include subfolders, empty states | Done | C2 and E1 pass. |
-| T2.16 Live scan and reorder | Done | E2 passes on 12,000 files: the card you were looking at stays within 1 px. |
-| T2.17 Root change mid-scan | Done | E3 passes: a recorder on the page saw nothing of the old root. |
-| T2.18 P1 and P2 measured | Done | See below and [perf-results.md](./perf-results.md). |
+| T3.1, T3.2 Ranges and originals | Done | U2, U4, U9 and E11 pass. 1,000 seeks in each browser (1,393 and 1,285 range answers) and 1,000 cut-off requests left no file open. |
+| T3.3 Position and pages | Done | C4 and C5 pass. At most three pages of 100 are held. |
+| T3.4 Dialog, announcements, lease | Done | E14 passes. Background previews pause while the viewer is open. |
+| T3.5 Photos | Done | C6 passes. Fit, zoom around the pointer, drag, arrow keys, and photos stored sideways are tested. |
+| T3.6 Videos | Done | C6 and E10 pass. MPEG-4 Part 2 and ProRes show a message and make no sound. |
+| T3.7 Closing | Done | E6, E7 and E15 pass. |
+| T3.8 Edges and fast keys | Done | E4, E5 and E13 pass. For E13 the test sends Escape to the page; see the manual check below. |
+| T3.9 Online-only files | Done | E17 passes. |
 
-**Phase 2 exit:** U3 to U8, C2, C3, E1, E2, E3 and E17 (grid part) pass. P1 is met: p95 625 ms against 2 s, over 20 cold starts with 30,000 files. The embedded-preview step (spec 17, item 6) is not needed.
+**Test results:** unit 237 passed, 3 skipped (real dialog, opt-in); browser 72 passed in Edge and Chrome, 2 skipped (large archive, opt-in); lint, typecheck, format and build clean. One browser test (E17 in Chrome) failed in the full run because it also counted a folder listing; it passes in both browsers since that was corrected.
 
-**P2 is missed:** p95 233 ms against 200 ms. It is not a phase 2 exit condition; plan T5.5 covers it, and perf-results.md lists where the time goes.
+**First look at speed** (small fixture, not the phase 5 measurement): a preview is on screen 16 to 85 ms after a click and 4 to 39 ms after Previous or Next (targets P3a and P3b: 100 ms, p95). Opening straight after a long scroll took up to 127 ms; phase 5 should look at that case.
 
-**Test results:** unit 208 passed, 3 skipped (real dialog, opt-in; run by hand and passed); browser 48 passed in Edge and Chrome, 2 skipped (large archive, opt-in); lint, typecheck, format and build clean.
+### Check on real archives (2026-12-13)
 
-### Fixed after phase 2: the root folder could not be chosen (2026-12-13)
+Read-only, by measurement only: shape, rotation, length and a 32 x 32 comparison. No picture was looked at.
 
-The page said "A folder picker is already open", but no dialog was in sight. Three causes:
-
-| Cause | Fix |
+| What | Result |
 | --- | --- |
-| The dialog opened behind the browser. The script asked for "always on top" before showing its window, which has no effect. | Asked for after the window is shown. The real dialog now opens in front with keyboard focus. |
-| After a reload, the hidden dialog still blocked every new pick, for up to 10 minutes. | Closing or reloading the page closes its dialog. A lock left by a stopped server is ignored. The message says where to look. |
-| `npm run dev` had no worker, so a chosen folder would not have been scanned. | `npm run dev` now starts the worker too. |
+| 512 photos, 188 of them stored rotated | Every preview has the right shape and rotation, and matches its original |
+| 449 videos, 192 of them rotated | Every preview has the right shape. Lengths differ by at most 0.5 ms |
+| macOS `._` files shown as broken photos | Fixed: the scan ignores them (spec 6.1) |
+| Photos that were cut off showed "Preview unavailable" | Fixed: the part that is there is shown (spec 11.3). Found 5 among the first 14,000 previews of a 40,025-item archive |
+| Other failed previews in that archive | Damaged files: empty, overwritten with zeros, or videos without an index |
+| 2 MP4 files without a preview in the first archive | **Open.** FFprobe reads both, so a preview should be possible. The archive was closed before the cause was found |
 
-This was open as a manual check in phase 1 ("Picker in front of the browser"). The opt-in test with the real dialog now checks it.
+### Phase 3 notes
 
-### Phase 2 notes
+- The viewer shows **Change root** when a file is unavailable. **Refresh** follows with T4.1.
+- Zoom is relative to fit: every photo starts at 100%.
+- Small videos are enlarged to the stage; small photos are not.
 
-- **Spec error found:** sorting by `pathKey` mixes the files of folders such as `img1` and `img01`. Ranks now come from a walk of the folder tree (spec 6.4).
-- **Spec number corrected:** "about 60 cards in the DOM" does not fit the spec's own column width and overscan at 1080p. It now says about 100 (spec 14.2).
-- **Scan speed:** every file now also gets a thumbnail job, which made the scan slower. A larger SQLite checkpoint interval won back about 20%. A 30,000-file scan still takes longer than in phase 1 (about 7 to 8 s for the scanner alone, 4 to 5 s before; timings varied a lot between runs).
-- **Old catalogues:** a catalogue from another schema version is emptied when opened.
-- **Tests with a time limit** run after the other unit tests, because 20 files sharing the CPU made the ranking test fail.
-- **Standby:** browser tests and measurements ask Windows to stay awake while they run. Standby caused two false failures.
-- **Still to come, by plan:** Refresh (T4.1), several-tabs banner (T4.3), More menu with Clear thumbnail cache (T4.6).
-
-Phase 1 (root, scan and tree) is complete; its details are in git history at `537a6bb`.
+Phase 2 (grid) is complete; its details are in git history at `2f3cd0a`. Target P2 is still missed (p95 233 ms against 200 ms) and is planned for T5.5.
 
 ## Manual checks for you
 
 | Check | How |
 | --- | --- |
-| Your own photos | `npm run build`, `npm start`, choose a real archive. Do previews, rotation and video lengths look right? |
+| Your own photos and videos | `npm run build`, `npm start`, choose a real archive and open some files. Do photos and videos open quickly, and do iPhone videos play? |
+| Escape in fullscreen | Open a video, press its fullscreen button, then Escape. Only fullscreen should end; a second Escape closes the viewer. |
+| Two MP4 files without a preview | Open the 963-item archive again while the app runs, so the cause can be looked up. |
 | Picker in front of the browser | Checked by a test now, and seen in front of Chrome on a two-monitor PC. Worth one look in Edge: press **Choose root folder**. Does the dialog appear in front and accept typing straight away? |
 | Network drive | If you have a mapped network drive, choose a folder on it: the app should say network folders aren't supported yet. |
 | OneDrive pinning | Right-click an online-only file in OneDrive, choose "Always keep on this device", then run `npx tsx spikes/s6-onedrive.ts`. |
@@ -72,5 +67,5 @@ Done: project setup, all six spikes and all fixture generators. Details in [spik
 
 ## Next
 
-1. Push `phase-2-grid` and check the CI result on GitHub.
-2. Start phase 3 (plan section 7): carousel and streaming.
+1. Check the CI result on GitHub; it has not been looked at yet.
+2. Start phase 4 (plan section 8): refresh, lost files and drives, several tabs, security.

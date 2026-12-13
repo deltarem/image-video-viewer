@@ -12,9 +12,11 @@ import {
   useState,
   type FocusEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import type { MediaItem, MediaOrder } from "@/shared/api";
 import { Button, Spinner } from "../ui/controls";
+import { MediaCarouselDialog, type Viewed } from "../viewer/MediaCarouselDialog";
 import { errorMessage } from "./api";
 import { gridLayout, moveIndex, PADDING, pagesForRows, retainPages } from "./gridLayout";
 import { EmptyCard, MediaCard } from "./MediaCard";
@@ -26,7 +28,7 @@ import {
   useMediaPages,
   type MediaSelection,
 } from "./mediaPages";
-import { cardSettled } from "./perf";
+import { cardSettled, markViewer } from "./perf";
 
 const OVERSCAN = 2;
 
@@ -37,6 +39,7 @@ export type MediaGridProps = MediaSelection & {
   /** Items found so far; a change means the lists may have grown. */
   discoveredCount: number;
   onIncludeSubfolders: () => void;
+  onChangeRoot: () => void;
 };
 
 /**
@@ -52,6 +55,7 @@ export function MediaGrid({
   ranksReady,
   discoveredCount,
   onIncludeSubfolders,
+  onChangeRoot,
 }: MediaGridProps) {
   const selection: MediaSelection = { rootId, generation, folderId, recursive };
   const queryClient = useQueryClient();
@@ -61,6 +65,12 @@ export function MediaGrid({
   const [total, setTotal] = useState<number | null>(null);
   const [pages, setPages] = useState<readonly number[]>([0]);
   const [activeIndex, setActiveIndex] = useState(0);
+  /** The card the viewer was opened from, while it is open (spec 10.1). */
+  const [opener, setOpener] = useState<(Viewed & { scrollTop: number }) | null>(null);
+  /** The item to show once the order changes after the viewer closed (spec 10.9). */
+  const returnTo = useRef<Viewed | null>(null);
+
+  const viewing = opener !== null;
 
   const layout = gridLayout(width, recursive);
   const { columns, cardSize, rowHeight } = layout;
@@ -149,15 +159,19 @@ export function MediaGrid({
     refreshEnd();
   }, [discoveredCount, scanning]);
 
+  const rowInView = (index: number) => {
+    const el = scrollRef.current!;
+    const { columns: c, rowHeight: h } = view.current.layout;
+    const top = PADDING + Math.floor(index / c) * h;
+    return top >= el.scrollTop && top + h <= el.scrollTop + el.clientHeight;
+  };
+
   /** The focused card if it is in view, otherwise the first fully visible one (spec 9.6). */
   const findAnchor = (): { index: number; item: MediaItem } | null => {
     const el = scrollRef.current!;
     const { layout: l, total: n, activeIndex: active, itemAt } = view.current;
-    const top = (index: number) => PADDING + Math.floor(index / l.columns) * l.rowHeight;
-    const inView = (index: number) =>
-      top(index) >= el.scrollTop && top(index) + l.rowHeight <= el.scrollTop + el.clientHeight;
     const focused = el.contains(document.activeElement) ? itemAt(active) : undefined;
-    if (focused && inView(active)) return { index: active, item: focused };
+    if (focused && rowInView(active)) return { index: active, item: focused };
     const firstRow = Math.max(0, Math.ceil((el.scrollTop - PADDING) / l.rowHeight));
     const lastRow = Math.floor((el.scrollTop + el.clientHeight - PADDING) / l.rowHeight);
     for (let i = firstRow * l.columns; i < Math.min((lastRow + 1) * l.columns, n); i++) {
@@ -167,16 +181,22 @@ export function MediaGrid({
     return null;
   };
 
-  /** Moves the grid to natural order with the anchor card at the same height on screen. */
+  /**
+   * Moves the grid to natural order with the anchor card at the same height on screen. After the
+   * viewer the anchor is the item seen last, centred if it was out of view.
+   */
   const switchToNatural = useEffectEvent(async (signal: AbortSignal) => {
     const el = scrollRef.current!;
+    const returning = returnTo.current;
     let target: { index: number; pages: number[]; scrollTop: number } | null = null;
     // Scrolling on while the pages load makes another card the anchor, so look again.
     for (let attempt = 0; attempt < 3; attempt++) {
-      const anchor = findAnchor();
+      const anchor = returning ?? findAnchor();
       if (!anchor) break;
+      const centre = returning !== null && !rowInView(returning.index);
       const scrollFor = (index: number) => {
         const { columns: c, rowHeight: h } = view.current.layout;
+        if (centre) return PADDING + Math.floor(index / c) * h - (el.clientHeight - h) / 2;
         return (Math.floor(index / c) - Math.floor(anchor.index / c)) * h + el.scrollTop;
       };
       try {
@@ -204,9 +224,10 @@ export function MediaGrid({
         if (signal.aborted) return;
         break; // Switch without an anchor; the grid loads its pages as usual.
       }
-      if (findAnchor()?.item.id === anchor.item.id) break;
+      if (returning || findAnchor()?.item.id === anchor.item.id) break;
     }
-    focusPending.current = el.contains(document.activeElement);
+    returnTo.current = null;
+    focusPending.current = returning !== null || el.contains(document.activeElement);
     if (target) {
       pendingScroll.current = Math.max(0, target.scrollTop);
       setActiveIndex(target.index);
@@ -215,14 +236,36 @@ export function MediaGrid({
     setOrder("natural");
   });
   useEffect(() => {
-    if (!ranksReady || order === "natural") return;
+    // The order stays fixed while the viewer is open (spec 9.6, 10.9).
+    if (!ranksReady || order === "natural" || viewing) return;
     const abort = new AbortController();
     void switchToNatural(abort.signal);
     return () => abort.abort();
-  }, [ranksReady, order]);
+  }, [ranksReady, order, viewing]);
+
+  const open = (index: number) => {
+    const item = list.itemAt(index);
+    if (!item) return;
+    markViewer("open");
+    setActiveIndex(index);
+    setOpener({ index, item, scrollTop: scrollRef.current!.scrollTop });
+  };
+  const onViewerClose = (last: Viewed) => {
+    setOpener(null);
+    setActiveIndex(last.index);
+    focusPending.current = true;
+    if (ranksReady && order === "discovery") returnTo.current = last;
+    else if (last.item.id === opener!.item.id) scrollRef.current!.scrollTop = opener!.scrollTop;
+    else virtualizer.scrollToIndex(Math.floor(last.index / columns), { align: "auto" });
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      open(activeIndex);
+      return;
+    }
     const viewport = scrollRef.current!.clientHeight;
     const next = moveIndex(
       e.key,
@@ -238,9 +281,17 @@ export function MediaGrid({
     focusPending.current = true;
     virtualizer.scrollToIndex(Math.floor(next / columns), { align: "auto" });
   };
+  const indexOf = (target: EventTarget) => {
+    const cell = (target as HTMLElement).closest<HTMLElement>("[data-index]");
+    return cell ? Number(cell.dataset.index) : null;
+  };
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
-    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-index]");
-    if (cell) setActiveIndex(Number(cell.dataset.index));
+    const index = indexOf(e.target);
+    if (index !== null) setActiveIndex(index);
+  };
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    const index = indexOf(e.target);
+    if (index !== null) open(index);
   };
 
   const onSettled = useCallback((index: number, hasPicture: boolean) => {
@@ -249,79 +300,94 @@ export function MediaGrid({
   }, []);
 
   return (
-    <div ref={scrollRef} className={styles.scroll} data-order={order}>
-      {total ? (
-        <div
-          role="grid"
-          aria-label="Photos and videos"
-          aria-rowcount={rowCount}
-          aria-colcount={columns}
-          className={styles.grid}
-          style={
-            {
-              height: PADDING * 2 + rowCount * rowHeight,
-              "--card-size": `${cardSize}px`,
-            } as React.CSSProperties
-          }
-          onKeyDown={onKeyDown}
-          onFocus={onFocus}
-        >
-          {rows.map(({ index: row }) => (
-            <div
-              key={row}
-              role="row"
-              aria-rowindex={row + 1}
-              className={styles.row}
-              style={{
-                transform: `translateY(${PADDING + row * rowHeight}px)`,
-                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              }}
-            >
-              {Array.from({ length: Math.min(columns, total - row * columns) }, (_, column) => {
-                const index = row * columns + column;
-                const item = list.itemAt(index);
-                return (
-                  <div
-                    key={index}
-                    role="gridcell"
-                    aria-colindex={column + 1}
-                    aria-label={item ? cardLabel(item, recursive) : "Loading"}
-                    tabIndex={index === activeIndex ? 0 : -1}
-                    data-index={index}
-                    className={styles.cell}
-                  >
-                    {item ? (
-                      <MediaCard
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        showFolder={recursive}
-                        scrolling={virtualizer.isScrolling}
-                        onSettled={onSettled}
-                      />
-                    ) : (
-                      <EmptyCard showFolder={recursive} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      ) : total === 0 ? (
-        <EmptyState
+    <>
+      <div ref={scrollRef} className={styles.scroll} data-order={order}>
+        {total ? (
+          <div
+            role="grid"
+            aria-label="Photos and videos"
+            aria-rowcount={rowCount}
+            aria-colcount={columns}
+            className={styles.grid}
+            style={
+              {
+                height: PADDING * 2 + rowCount * rowHeight,
+                "--card-size": `${cardSize}px`,
+              } as React.CSSProperties
+            }
+            onKeyDown={onKeyDown}
+            onFocus={onFocus}
+            onClick={onClick}
+          >
+            {rows.map(({ index: row }) => (
+              <div
+                key={row}
+                role="row"
+                aria-rowindex={row + 1}
+                className={styles.row}
+                style={{
+                  transform: `translateY(${PADDING + row * rowHeight}px)`,
+                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                }}
+              >
+                {Array.from({ length: Math.min(columns, total - row * columns) }, (_, column) => {
+                  const index = row * columns + column;
+                  const item = list.itemAt(index);
+                  return (
+                    <div
+                      key={index}
+                      role="gridcell"
+                      aria-colindex={column + 1}
+                      aria-label={item ? cardLabel(item, recursive) : "Loading"}
+                      tabIndex={index === activeIndex ? 0 : -1}
+                      data-index={index}
+                      className={styles.cell}
+                    >
+                      {item ? (
+                        <MediaCard
+                          key={item.id}
+                          item={item}
+                          index={index}
+                          showFolder={recursive}
+                          scrolling={virtualizer.isScrolling}
+                          onSettled={onSettled}
+                        />
+                      ) : (
+                        <EmptyCard showFolder={recursive} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ) : total === 0 ? (
+          <EmptyState
+            scanning={scanning}
+            hiddenInSubfolders={!recursive && list.subtreeTotal > 0}
+            onIncludeSubfolders={onIncludeSubfolders}
+          />
+        ) : list.error ? (
+          <div className={styles.empty} role="alert">
+            <ErrorCircle48Regular className={styles.emptyIcon} aria-hidden="true" />
+            <p className={styles.emptyTitle}>{errorMessage(list.error)}</p>
+            <Button onClick={list.retry}>Retry</Button>
+          </div>
+        ) : null}
+      </div>
+      {opener ? (
+        <MediaCarouselDialog
+          selection={selection}
+          order={order}
+          opener={opener}
+          gridTotal={total ?? 1}
           scanning={scanning}
-          hiddenInSubfolders={!recursive && list.subtreeTotal > 0}
-          onIncludeSubfolders={onIncludeSubfolders}
+          discoveredCount={discoveredCount}
+          onClose={onViewerClose}
+          onChangeRoot={onChangeRoot}
         />
-      ) : list.error ? (
-        <div className={styles.empty} role="alert">
-          <ErrorCircle48Regular className={styles.emptyIcon} aria-hidden="true" />
-          <p className={styles.emptyTitle}>{errorMessage(list.error)}</p>
-          <Button onClick={list.retry}>Retry</Button>
-        </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
