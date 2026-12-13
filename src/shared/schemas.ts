@@ -37,4 +37,9 @@ export const ThumbnailQuery = z
 
 export const ViewerBody = z.object({ open: z.boolean() }).strict();
 
+export const RefreshBody = z.object({ selectedFolderId: FolderId.optional() }).strict();
+
+/** For routes that take no input. */
+export const EmptyBody = z.object({}).strict();
+
 export const PickBody = z.object({ startAt: z.literal("lastFailed").optional() }).strict();

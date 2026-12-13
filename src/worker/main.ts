@@ -30,8 +30,8 @@ const LANE_LIMITS: [JobLane, number][] = [
 ];
 
 function log(message: string): void {
-  // IDs and counts only, never paths (spec 13).
-  console.log(`[worker ${new Date().toISOString()}] ${message}`);
+  // IDs and counts only, never paths (spec 13). The launcher adds the time.
+  console.log(message);
 }
 
 async function runJob(db: Db, deps: ThumbnailDeps, job: JobRow): Promise<void> {
@@ -99,7 +99,7 @@ export async function main(): Promise<void> {
   setServiceValue(db, "ffmpegAvailable", ffmpeg ? "1" : "0");
   setServiceValue(db, "ffprobeAvailable", ffprobe ? "1" : "0");
   const cache = new ThumbCache(appDataDir());
-  cache.removeUnfinished();
+  void cache.removeUnfinished();
   const deps: ThumbnailDeps = {
     db,
     cache,
@@ -153,8 +153,6 @@ export async function main(): Promise<void> {
 
 main().catch((err) => {
   // Error messages can contain paths (spec 13), so log the name and code only.
-  console.error(
-    `[worker] fatal: ${(err as Error).name} ${(err as NodeJS.ErrnoException).code ?? ""}`,
-  );
+  console.error(`fatal: ${(err as Error).name} ${(err as NodeJS.ErrnoException).code ?? ""}`);
   process.exit(1);
 });

@@ -6,7 +6,7 @@ import path from "node:path";
 import type { SkipReason } from "@/shared/api";
 import { mediaKind, extensionOf } from "@/shared/mediaTypes";
 import { nameKey, pathKey } from "@/shared/naturalKey";
-import { enqueueJob } from "@/server/catalogue/roots";
+import { enqueueJob, isReachable } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
 import { newId } from "@/server/ids";
 import { isDriveRoot, samePath } from "@/server/paths";
@@ -206,14 +206,11 @@ export async function runScan(
     }
   }, batchMs);
 
-  const rootUnavailable = async (): Promise<boolean> => {
-    try {
-      const dir = await opendir(root.canonicalPath);
-      await dir.close();
-      return false;
-    } catch {
-      return true;
-    }
+  // A drive that was disconnected fails one read after the other. That is the end of the scan, not
+  // a long list of skipped items (spec 6.2).
+  const stopIfRootLost = async () => {
+    if (!(await isReachable(root.canonicalPath)))
+      throw Object.assign(new Error("root"), { rootLost: true });
   };
 
   const readDirectory = async (task: DirTask): Promise<DirTask[]> => {
@@ -223,8 +220,8 @@ export async function runScan(
     try {
       dir = await opendir(task.abs);
     } catch (err) {
-      if (task.rel === "" || (await rootUnavailable()))
-        throw Object.assign(new Error("root"), { rootLost: true });
+      if (task.rel === "") throw Object.assign(new Error("root"), { rootLost: true });
+      await stopIfRootLost();
       const reason = skipReasonFor(err);
       skippedFolders.push({ id: task.folderId, reason });
       skipped.push({ relativePath: task.rel, entryKind: "folder", reason });
@@ -293,13 +290,14 @@ export async function runScan(
           directCounts.set(task.folderId, (directCounts.get(task.folderId) ?? 0) + 1);
           if (online) onlineOnly++;
         } catch (err) {
+          await stopIfRootLost();
           skipped.push({ relativePath: rel, entryKind: "file", reason: skipReasonFor(err) });
         }
         maybeFlush();
       }
     } catch (err) {
       if (err instanceof Cancelled || (err as { rootLost?: boolean }).rootLost) throw err;
-      if (await rootUnavailable()) throw Object.assign(new Error("root"), { rootLost: true });
+      await stopIfRootLost();
       const reason = skipReasonFor(err);
       skippedFolders.push({ id: task.folderId, reason });
       skipped.push({ relativePath: task.rel, entryKind: "folder", reason });

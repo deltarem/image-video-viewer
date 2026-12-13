@@ -3,6 +3,7 @@
 // Loads one preview (spec 9.5): 202 means "still being made", so ask again with growing pauses.
 import { useEffect, useRef, useState } from "react";
 import type { MediaItem } from "@/shared/api";
+import { isOutdated } from "./openRoot";
 
 const BACKOFF_MS = [200, 400, 800, 1600, 3000];
 /** A card that flies past during a fast scroll never gets to ask for its preview. */
@@ -59,6 +60,8 @@ async function load(
         const duration = res.headers.get("X-Duration-Ms");
         return { blob: await res.blob(), durationMs: duration === null ? null : Number(duration) };
       }
+      // Another tab has replaced this root: say nothing about the file (spec 9.8).
+      if (res.status === 404 && (await isOutdated())) return new Promise(() => {});
       // 4xx is a final answer: there is no preview for this file.
       if (res.status !== 202 && res.status < 500) return null;
       if (res.status !== 202 && ++errors >= MAX_ERRORS) return null;

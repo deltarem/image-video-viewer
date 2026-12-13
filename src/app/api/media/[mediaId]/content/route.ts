@@ -1,4 +1,5 @@
 // GET and HEAD /api/media/{mediaId}/content: the original file, unchanged (spec 8.2, 12).
+import { noteIfRootLost } from "@/server/catalogue/roots";
 import { findSessionMedia, markLocal } from "@/server/catalogue/sessionMedia";
 import { FileError, openOriginal } from "@/server/files/openOriginal";
 import { contentResponse } from "@/server/http/content";
@@ -22,7 +23,9 @@ function serve(request: Request, ctx: Ctx): Promise<Response> {
     try {
       opened = await openOriginal(item, isOnlineOnlyAsync);
     } catch (err) {
-      throw err instanceof FileError ? new ApiError(err.code) : err;
+      if (!(err instanceof FileError)) throw err;
+      if (err.code === "file_unavailable") await noteIfRootLost(db, item);
+      throw new ApiError(err.code);
     }
     try {
       if (item.availability === "online_only") markLocal(db, item);

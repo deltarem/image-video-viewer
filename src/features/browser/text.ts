@@ -12,6 +12,14 @@ export function items(n: number): string {
   return `${formatCount(n)} ${plural.select(n) === "one" ? "item" : "items"}`;
 }
 
+/** "412 MB": decimal units, like the 1 GB limit of the cache. */
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1e9)
+    return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / 1e9)} GB`;
+  if (bytes >= 1e6) return `${formatCount(Math.round(bytes / 1e6))} MB`;
+  return `${formatCount(Math.ceil(bytes / 1e3))} KB`;
+}
+
 export const SKIP_REASON_TEXT: Record<SkipReason, string> = {
   access_denied: "No permission to open it",
   link: "Link or junction, not followed",

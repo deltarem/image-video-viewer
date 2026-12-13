@@ -29,6 +29,7 @@ const config = [
       "tests/fixtures/**",
       "tests/e2e/**",
       "tests/perf/**",
+      "tests/checks/**",
       "src/worker/**",
     ],
     rules: { "no-console": "off" },

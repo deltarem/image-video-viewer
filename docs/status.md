@@ -2,57 +2,65 @@
 
 Last updated: 2026-12-13
 
-## Current phase: 3, viewer and streaming
+## Current phase: 4, hardening
 
-Phase 3 is done. Click a photo or video in the grid (or press Enter) to open it full size, and move on with Previous, Next or the arrow keys. Photos can be zoomed and dragged; videos play and seek with the browser's own controls.
+The automated part of phase 4 is done. Five checks need a person or real hardware, see below; until then the phase is not closed.
 
 | Task | Status | Notes |
 | --- | --- | --- |
-| T3.1, T3.2 Ranges and originals | Done | U2, U4, U9 and E11 pass. 1,000 seeks in each browser (1,393 and 1,285 range answers) and 1,000 cut-off requests left no file open. |
-| T3.3 Position and pages | Done | C4 and C5 pass. At most three pages of 100 are held. |
-| T3.4 Dialog, announcements, lease | Done | E14 passes. Background previews pause while the viewer is open. |
-| T3.5 Photos | Done | C6 passes. Fit, zoom around the pointer, drag, arrow keys, and photos stored sideways are tested. |
-| T3.6 Videos | Done | C6 and E10 pass. MPEG-4 Part 2 and ProRes show a message and make no sound. |
-| T3.7 Closing | Done | E6, E7 and E15 pass. |
-| T3.8 Edges and fast keys | Done | E4, E5 and E13 pass. For E13 the test sends Escape to the page; see the manual check below. |
-| T3.9 Online-only files | Done | E17 passes. |
+| T4.1 Refresh | Done | E8 passes. **Refresh** is in the toolbar, the viewer and the lost-folder banner, and returns to the folder you were in. |
+| T4.2 Lost files and root | Automated part done | E9 passes with a deleted file and with the whole folder moved away and back. Open: a real USB drive. |
+| T4.3 Several tabs | Done | E16 passes, with and without messages between tabs, and with the viewer open. |
+| T4.4 Headers and CSP | Done | E12 passes. A whole visit causes no policy violation. |
+| T4.5 Changed paths | Done | Junctions, file links, hard links and a replaced root are refused for originals and previews. |
+| T4.6 Clear thumbnail cache | Done | In the **...** menu, with its size. Clearing during a scan causes no errors. |
+| T4.7 Logging | Done | The browser tests fail if a full path reaches the log. |
+| T4.8 Archive and offline checks | Scripts done | M2, M3 and M4 pass on the edge fixture (488 items). Open: network disconnected, and M6 on a real OneDrive folder. |
+| T4.9 Accessibility | Automated part done | axe (light and dark), keyboard only, 200% zoom and emulated high contrast pass. Open: Narrator and real High Contrast. |
 
-**Test results:** unit 237 passed, 3 skipped (real dialog, opt-in); browser 72 passed in Edge and Chrome, 2 skipped (large archive, opt-in); lint, typecheck, format and build clean. One browser test (E17 in Chrome) failed in the full run because it also counted a folder listing; it passes in both browsers since that was corrected.
+**Test results:** unit 262 passed, 3 skipped (real folder dialog, opt-in); browser 114 passed in Edge and Chrome, 2 skipped (large archive, opt-in); lint, typecheck, format and build clean. The browser tests need a quiet PC: 12 failed in a run next to other heavy work, and none in the run after it.
 
-**First look at speed** (small fixture, not the phase 5 measurement): a preview is on screen 16 to 85 ms after a click and 4 to 39 ms after Previous or Next (targets P3a and P3b: 100 ms, p95). Opening straight after a long scroll took up to 127 ms; phase 5 should look at that case.
+### Problems found and fixed on the way
 
-### Check on real archives (2026-12-13)
-
-Read-only, by measurement only: shape, rotation, length and a 32 x 32 comparison. No picture was looked at.
-
-| What | Result |
+| Problem | Cause and fix |
 | --- | --- |
-| 512 photos, 188 of them stored rotated | Every preview has the right shape and rotation, and matches its original |
-| 449 videos, 192 of them rotated | Every preview has the right shape. Lengths differ by at most 0.5 ms |
-| macOS `._` files shown as broken photos | Fixed: the scan ignores them (spec 6.1) |
-| Photos that were cut off showed "Preview unavailable" | Fixed: the part that is there is shown (spec 11.3). Found 5 among the first 14,000 previews of a 40,025-item archive |
-| Other failed previews in that archive | Damaged files: empty, overwritten with zeros, or videos without an index |
-| 2 MP4 files without a preview in the first archive | **Open.** FFprobe reads both, so a preview should be possible. The archive was closed before the cause was found |
+| Opening a photo took 11 s after clearing 20,000 thumbnails | All files were deleted at once, which held up every other file access. They are now deleted one by one; the same test takes 0.15 s |
+| A preview saved while its folder was being cleared could be marked failed | Windows refuses access for a moment. The write is now tried again (15 to 24 errors per 20 s stress run before, none after) |
+| A drive lost in the last folder of a scan ended as a complete scan | The root is now checked whenever a file cannot be read |
+| Another program on this PC could show previews in its own page | `SameSite=Strict` ignores the port. Responses now send `Cross-Origin-Resource-Policy` |
+| The strict CSP blocked the icons' styles | Switched to the icon variant with a plain stylesheet |
+| High contrast: the switch looked empty, the panel divider showed no focus | System colours and a focus ring added |
 
-### Phase 3 notes
+### Phase 4 notes
 
-- The viewer shows **Change root** when a file is unavailable. **Refresh** follows with T4.1.
-- Zoom is relative to fit: every photo starts at 100%.
-- Small videos are enlarged to the stage; small photos are not.
+- One axe rule (`label-content-name-mismatch`) is replaced for cards. It wants the folder and video length word for word in the spoken name; the test checks that the spoken name starts with the file name instead, for example "001.MOV, video, in Trips".
+- An idle tab polls the status endpoint every 5 seconds instead of the session endpoint (spec 9.8).
 
-Phase 2 (grid) is complete; its details are in git history at `2f3cd0a`. Target P2 is still missed (p95 233 ms against 200 ms) and is planned for T5.5.
+Earlier phases are in git history: phase 3 at `aa9c1cf`, phase 2 at `2f3cd0a`. Target P2 is still missed (p95 233 ms against 200 ms) and is planned for T5.5.
 
 ## Manual checks for you
 
+Needed to close phase 4:
+
 | Check | How |
 | --- | --- |
-| Your own photos and videos | `npm run build`, `npm start`, choose a real archive and open some files. Do photos and videos open quickly, and do iPhone videos play? |
+| USB drive (E9) | Choose a folder on a USB drive, browse, then pull the drive. A banner with **Refresh** and **Change root** should appear. Plug it in again: the banner goes and files open. |
+| Offline (M3) | Disconnect the network and use the app for a while. Everything should work. |
+| OneDrive (M6) | `npm run check:archive -- save <OneDrive folder> <file.json>`, browse it with the network disconnected, then the same with `compare`. No file may have been downloaded. |
+| Narrator | Win+Ctrl+Enter. Choose a folder, walk the tree and the grid, open a photo, go to the next one, close. Is everything announced sensibly? |
+| High Contrast | Left Alt+Left Shift+Print Screen. Are the selected folder, the switch and the focus easy to see? |
+
+Worth doing:
+
+| Check | How |
+| --- | --- |
+| Your own archive unchanged (M2) | `npm run check:session -- <folder>`. Reads every file twice, so a large archive takes long. |
 | Escape in fullscreen | Open a video, press its fullscreen button, then Escape. Only fullscreen should end; a second Escape closes the viewer. |
-| Two MP4 files without a preview | Open the 963-item archive again while the app runs, so the cause can be looked up. |
-| Picker in front of the browser | Checked by a test now, and seen in front of Chrome on a two-monitor PC. Worth one look in Edge: press **Choose root folder**. Does the dialog appear in front and accept typing straight away? |
-| Network drive | If you have a mapped network drive, choose a folder on it: the app should say network folders aren't supported yet. |
-| OneDrive pinning | Right-click an online-only file in OneDrive, choose "Always keep on this device", then run `npx tsx spikes/s6-onedrive.ts`. |
-| USB drive scan speed | With a USB drive attached: `npx tsx spikes/scan-timing.ts <folder on the drive>`. |
+| Two MP4 files without a preview | Open the 963-item archive again while the app runs, so the cause can be looked up. FFprobe reads both, so a preview should be possible. |
+| Picker in front of the browser | Checked by a test, and seen in front of Chrome. Worth one look in Edge. |
+| Network drive | Choose a folder on a mapped network drive: the app should say network folders aren't supported yet. |
+| OneDrive pinning | Choose "Always keep on this device" for an online-only file, then run `npx tsx spikes/s6-onedrive.ts`. |
+| USB drive scan speed | `npx tsx spikes/scan-timing.ts <folder on the drive>` |
 
 ## Phase 0 summary
 
@@ -67,5 +75,6 @@ Done: project setup, all six spikes and all fixture generators. Details in [spik
 
 ## Next
 
-1. Check the CI result on GitHub; it has not been looked at yet.
-2. Start phase 4 (plan section 8): refresh, lost files and drives, several tabs, security.
+1. Do the five manual checks that close phase 4.
+2. Check the CI result on GitHub; it has not been looked at yet.
+3. Start phase 5 (plan section 9): performance.

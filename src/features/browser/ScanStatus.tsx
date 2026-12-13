@@ -3,7 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { StatusResponse } from "@/shared/api";
-import { apiGet } from "./api";
+import { useDismiss } from "../ui/useDismiss";
+import { apiGet, ClientApiError } from "./api";
+import { heardOfRoot } from "./openRoot";
 import styles from "./ScanStatus.module.css";
 import { formatCount, items, SKIP_REASON_TEXT } from "./text";
 import { Spinner } from "../ui/controls";
@@ -13,14 +15,25 @@ export const statusKey = (rootId: string, generation: number) =>
 
 /** Until something is found the grid is empty, so look for the first items more often (target P1). */
 const FIRST_ITEMS_MS = 200;
+/** After the scan: a root changed in another tab, a drive that is gone, a worker that stopped. */
+const IDLE_MS = 5000;
 
-/** Polls scan status every second while scanning (spec 8.3, 9.8). */
-export function useScanStatus(rootId: string, generation: number) {
+/** Polls scan status every second while scanning and every 5 s after that (spec 8.3, 9.8). */
+export function useScanStatus(rootId: string, generation: number, enabled: boolean) {
   return useQuery({
     queryKey: statusKey(rootId, generation),
-    queryFn: ({ signal }) => apiGet<StatusResponse>(`/api/roots/${rootId}/status`, signal),
+    enabled,
+    queryFn: async ({ signal }) => {
+      const status = await apiGet<StatusResponse>(`/api/roots/${rootId}/status`, signal);
+      heardOfRoot(status.sessionActiveRootId, status.sessionActiveGeneration);
+      // The counts of a newer generation don't belong to the list on screen.
+      if (status.generation !== generation) throw new ClientApiError(409, "root_changed");
+      return status;
+    },
+    // Timers rest while the tab is hidden, so look again as soon as it is shown.
+    refetchOnWindowFocus: "always",
     refetchInterval: ({ state: { data } }) => {
-      if (data && data.status !== "scanning") return false;
+      if (data && data.status !== "scanning") return IDLE_MS;
       const started = data && data.discoveredCount > 0;
       return started ? 1000 : FIRST_ITEMS_MS;
     },
@@ -44,20 +57,7 @@ export function ScanStatus({ status }: { status: StatusResponse | undefined }) {
     }
   }, [status?.status]);
 
-  useEffect(() => {
-    if (!detailsOpen) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      if (e instanceof MouseEvent && popRef.current?.contains(e.target as Node)) return;
-      setDetailsOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [detailsOpen]);
+  useDismiss(detailsOpen, popRef, () => setDetailsOpen(false));
 
   if (!status) return <span className={styles.status} />;
 

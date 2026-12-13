@@ -180,7 +180,7 @@ Re-run the contrast check whenever a token changes.
 
 ## 6. Icons
 
-Use **Fluent UI System Icons** (`@fluentui/react-icons`, MIT licence), Regular style, 20 px in the toolbar and viewer, 16 px in the tree and on cards. They match Segoe UI and Windows 11 and are bundled, so they work offline. Check exact export names in the package when implementing.
+Use **Fluent UI System Icons** (`@fluentui/react-icons`, MIT licence), Regular style, 20 px in the toolbar and viewer, 16 px in the tree and on cards. They match Segoe UI and Windows 11 and are bundled, so they work offline. Use the variant with a plain stylesheet (`@fluentui/react-icons/headless`, collected in `src/features/ui/icons.ts`): the standard one adds styles while the page runs, which the content security policy blocks.
 
 | Purpose | Icon |
 | --- | --- |
@@ -258,7 +258,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 
 - Toolbar row on `--raised`. Breadcrumb on the left, actions in the middle, status text and the More menu on the right. Below 900 px width the status text moves to a second toolbar line.
 - The tree panel (`--panel`) and the grid (`--bg`) are separated by tone alone. A 4 px drag handle between them is invisible until hovered, when it shows `--control-border` across its full height.
-- The selected tree row (`[ Beach ]`) has the `--selected` background. Skipped folders (`! Private`) use `--text-muted` with a Warning icon.
+- The selected tree row (`[ Beach ]`) has the `--selected` background. Skipped folders (`! Private`) use `--text-muted` with a Warning icon, and `--text-2` while selected (contrast).
 
 ### 8.3 Grid card
 
@@ -362,7 +362,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 - Roles: tree `role="tree"`, grid `role="grid"` with roving tabindex, switch `role="switch"`, viewer is a native modal `<dialog>` with a polite live region (spec 9.3, 9.5, 10.1).
 - Information never relies on colour alone: skipped folders, online-only cards and errors all carry an icon and text.
 - Layout holds at 200% browser zoom: the grid drops to fewer columns and the toolbar wraps.
-- Windows High Contrast (`forced-colors: active`): rely on system colours, keep focus rings and selected rows visible with `outline` rather than background only.
+- Windows High Contrast (`forced-colors: active`): rely on system colours, keep focus rings and selected rows visible with `outline` rather than background only. The switch uses `Highlight` and `ButtonText`, cards and banners get a thin frame on all sides.
 
 ---
 

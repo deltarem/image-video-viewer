@@ -87,6 +87,7 @@ function open(position: number, over: Partial<MediaCarouselDialogProps> = {}) {
         scanning={false}
         discoveredCount={total}
         onClose={onClose}
+        onRefresh={() => {}}
         onChangeRoot={() => {}}
         {...over}
         {...more}

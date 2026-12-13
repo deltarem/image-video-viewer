@@ -1,6 +1,6 @@
 # Local Media Viewer
 
-Browse a local photo and video archive on Windows without importing or changing files. Status: phase 3 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse previews, open photos and videos); see [docs/status.md](docs/status.md).
+Browse a local photo and video archive on Windows without importing or changing files. Status: phase 4 of [docs/plan.md](docs/plan.md) (choose a folder, scan it, browse previews, open photos and videos, refresh); see [docs/status.md](docs/status.md).
 
 ## Requirements
 
@@ -18,7 +18,7 @@ npm start
 
 `npm start` (or `.\scripts\start.ps1`) starts the background worker and the server on http://127.0.0.1:3210 and opens your browser. Press Ctrl+C to stop. Options: `--no-browser`, `--port <n>`.
 
-The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and deletes it when it stops. Small copies of the photos and videos you browse stay in `%LOCALAPPDATA%\LocalMediaViewer\thumbs` (up to 1 GB) so folders open quickly next time; delete that folder and `thumbs.db` while the app is stopped to remove them. The app never writes to the folders you browse.
+The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and deletes it when it stops. Small copies of the photos and videos you browse stay in `%LOCALAPPDATA%\LocalMediaViewer\thumbs` (up to 1 GB) so folders open quickly next time; **Clear thumbnail cache** in the **...** menu removes them. Logs of the last 7 days are in `logs` there, without full paths. The app never writes to the folders you browse.
 
 ## Development
 
@@ -28,6 +28,8 @@ The app keeps its session catalogue in `%LOCALAPPDATA%\LocalMediaViewer` and del
 | `npm test` | Unit tests (Vitest). The process tests need `npm run build` first. |
 | `npm run test:e2e` | Browser tests in Edge and Chrome (Playwright). Needs `npm run build` first. |
 | `npm run perf -- <folder>` | Measures the first preview and folder-click times on an archive. Needs `npm run build` first. |
+| `npm run check:session -- <folder>` | Runs the app over an archive and checks that no file changed and nothing left this PC. Add `--without-ffmpeg` to test without video previews. Needs `npm run build` first. |
+| `npm run check:archive -- save\|compare <folder> <file.json>` | Records an archive before you use the app, and lists differences after. Never opens online-only files. |
 | `npm run lint` / `npm run typecheck` / `npm run format` | Code checks |
 
 Opt-in checks: `LMV_REAL_PICKER=1 npm test` drives the real folder dialog (it opens on screen; close any folder dialog of the app first); `LMV_LARGE_ARCHIVE=<folder> npm run test:e2e` scans a large archive in the browser; `LMV_SEEKS=1000 npm run test:e2e` runs the long video seeking check.

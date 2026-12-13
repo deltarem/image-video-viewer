@@ -5,7 +5,7 @@ import {
   ChevronRight24Regular,
   Dismiss20Regular,
   ErrorCircle48Regular,
-} from "@fluentui/react-icons";
+} from "../ui/icons";
 import {
   useEffect,
   useEffectEvent,
@@ -18,7 +18,7 @@ import {
   type Ref,
 } from "react";
 import type { MediaItem, MediaOrder } from "@/shared/api";
-import { errorMessage } from "../browser/api";
+import { errorMessage, isRootChanged } from "../browser/api";
 import type { MediaSelection } from "../browser/mediaPages";
 import { markViewer } from "../browser/perf";
 import { formatCount } from "../browser/text";
@@ -47,7 +47,10 @@ export type MediaCarouselDialogProps = {
   discoveredCount: number;
   /** Receives the last item that was on screen. */
   onClose: (last: Viewed) => void;
+  onRefresh: () => void;
   onChangeRoot: () => void;
+  /** Shown under the top bar: the rest of the page cannot be seen or used meanwhile. */
+  banner?: ReactNode;
 };
 
 /** The full-size viewer (spec 10, brand 8.4). */
@@ -59,7 +62,9 @@ export function MediaCarouselDialog({
   scanning,
   discoveredCount,
   onClose,
+  onRefresh,
   onChangeRoot,
+  banner,
 }: MediaCarouselDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -139,15 +144,15 @@ export function MediaCarouselDialog({
     }
   };
 
+  const leaveFor = (action: () => void) => () => {
+    dialog.current!.close();
+    action();
+  };
   const unavailableActions = (
-    <Button
-      onClick={() => {
-        dialog.current!.close();
-        onChangeRoot();
-      }}
-    >
-      Change root
-    </Button>
+    <div className={styles.messageActions}>
+      <Button onClick={leaveFor(onRefresh)}>Refresh</Button>
+      <Button onClick={leaveFor(onChangeRoot)}>Change root</Button>
+    </div>
   );
 
   return (
@@ -161,25 +166,28 @@ export function MediaCarouselDialog({
         if (e.target === e.currentTarget) onClose(last.current);
       }}
     >
-      <header className={styles.bar}>
-        <div className={styles.title}>
-          <h2 id={titleId} title={item?.name}>
-            {item?.name ?? "Loading"}
-          </h2>
-          {item?.relativeFolder ? <p title={item.relativeFolder}>{item.relativeFolder}</p> : null}
-        </div>
-        <p className={styles.position}>{position}</p>
-        <button
-          ref={close}
-          type="button"
-          className={`${styles.iconButton} ${styles.close}`}
-          aria-label="Close"
-          title="Close (Esc)"
-          onClick={() => dialog.current!.close()}
-        >
-          <Dismiss20Regular />
-        </button>
-      </header>
+      <div className={styles.top}>
+        <header className={styles.bar}>
+          <div className={styles.title}>
+            <h2 id={titleId} title={item?.name}>
+              {item?.name ?? "Loading"}
+            </h2>
+            {item?.relativeFolder ? <p title={item.relativeFolder}>{item.relativeFolder}</p> : null}
+          </div>
+          <p className={styles.position}>{position}</p>
+          <button
+            ref={close}
+            type="button"
+            className={`${styles.iconButton} ${styles.close}`}
+            aria-label="Close"
+            title="Close (Esc)"
+            onClick={() => dialog.current!.close()}
+          >
+            <Dismiss20Regular />
+          </button>
+        </header>
+        {banner}
+      </div>
 
       <div className={styles.body}>
         <div ref={stage} className={styles.stage} />
@@ -198,7 +206,7 @@ export function MediaCarouselDialog({
               ) : null;
             })
           : null}
-        {item ? null : carousel.error ? (
+        {item || isRootChanged(carousel.error) ? null : carousel.error ? (
           <div className={styles.slide} data-active>
             <StageMessage
               icon={<ErrorCircle48Regular />}

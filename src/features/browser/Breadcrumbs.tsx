@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { FolderResponse } from "@/shared/api";
+import { useDismiss } from "../ui/useDismiss";
 import { apiGet } from "./api";
 import styles from "./Breadcrumbs.module.css";
 import { folderKey } from "./FolderTree";
@@ -25,20 +26,7 @@ export function Breadcrumbs({ rootId, generation, selectedId, onSelect }: Props)
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      if (e instanceof MouseEvent && menuRef.current?.contains(e.target as Node)) return;
-      setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [menuOpen]);
+  useDismiss(menuOpen, menuRef, () => setMenuOpen(false));
 
   if (!data) return <nav className={styles.crumbs} aria-label="Folder path" />;
 

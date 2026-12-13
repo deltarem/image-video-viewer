@@ -79,8 +79,8 @@ describe("ThumbCache", () => {
     await mkdir(tmp, { recursive: true });
     await writeFile(path.join(tmp, "half.webp"), "ha");
     expect(await cache.lookup(key(1))).toBeNull();
-    cache.removeUnfinished();
-    expect(existsSync(tmp)).toBe(false);
+    await cache.removeUnfinished();
+    expect(await readdir(tmp)).toEqual([]);
 
     // Between the index row and the rename: a row without a file.
     await cache.write(key(2), Buffer.from("data"));

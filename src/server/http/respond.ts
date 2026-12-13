@@ -6,6 +6,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
+  // Another web server on this PC counts as the same site, so the cookie alone would not stop its
+  // pages from showing previews. This does.
+  "Cross-Origin-Resource-Policy": "same-origin",
   "Content-Security-Policy":
     "default-src 'none'; frame-ancestors 'none'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'",
 };

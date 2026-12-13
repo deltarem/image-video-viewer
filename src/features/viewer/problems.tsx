@@ -6,13 +6,15 @@ import {
   ErrorCircle48Regular,
   ImageOff48Regular,
   VideoOff48Regular,
-} from "@fluentui/react-icons";
-import type { ReactNode } from "react";
+} from "../ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, type ReactNode } from "react";
 import { ERRORS } from "@/shared/errors";
 import type { MediaKind } from "@/shared/mediaTypes";
+import { isOutdated } from "../browser/openRoot";
 import styles from "./viewer.module.css";
 
-export type Problem = "unavailable" | "online_only" | "unplayable" | "undecodable";
+export type Problem = "unavailable" | "online_only" | "unplayable" | "undecodable" | "outdated";
 
 export const contentUrl = (mediaId: string) => `/api/media/${mediaId}/content`;
 
@@ -27,7 +29,7 @@ export async function findProblem(mediaId: string, kind: MediaKind): Promise<Pro
       cache: "no-store",
       credentials: "same-origin",
     });
-    if (res.status === 404) return "unavailable";
+    if (res.status === 404) return (await isOutdated()) ? "outdated" : "unavailable";
     if (res.status === 422) return "online_only";
   } catch {
     // The app itself cannot be reached.
@@ -36,7 +38,7 @@ export async function findProblem(mediaId: string, kind: MediaKind): Promise<Pro
   return kind === "video" ? "unplayable" : "undecodable";
 }
 
-const MESSAGES: Record<Problem, { icon: ReactNode; text: string }> = {
+const MESSAGES: Record<Exclude<Problem, "outdated">, { icon: ReactNode; text: string }> = {
   unavailable: { icon: <ErrorCircle48Regular />, text: ERRORS.file_unavailable.message },
   online_only: { icon: <Cloud48Regular />, text: ERRORS.online_only.message },
   unplayable: { icon: <VideoOff48Regular />, text: "This browser cannot play this video" },
@@ -44,6 +46,13 @@ const MESSAGES: Record<Problem, { icon: ReactNode; text: string }> = {
 };
 
 export function ProblemMessage({ problem, actions }: { problem: Problem; actions?: ReactNode }) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    // The whole drive may be gone. The server has just found out; the dashboard should know too.
+    if (problem === "unavailable") void queryClient.invalidateQueries({ queryKey: ["status"] });
+  }, [problem, queryClient]);
+  // Nothing is wrong with the file: the banner above says what happened (spec 9.8).
+  if (problem === "outdated") return null;
   const { icon, text } = MESSAGES[problem];
   return (
     <StageMessage icon={icon} actions={actions}>

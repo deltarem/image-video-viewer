@@ -1,12 +1,13 @@
 import type { NextConfig } from "next";
 
-// Pages get the framing and sniffing protections from spec 8.1. API routes set their own,
-// stricter headers in src/server/http/respond.ts. A full CSP with nonces is plan T4.4.
+// Protections for pages and static files (spec 8.1). The content security policy of a page changes
+// with every request, so it is set in src/proxy.ts. API routes set their own headers in
+// src/server/http/respond.ts.
 const pageHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "no-referrer" },
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
 ];
 
 const nextConfig: NextConfig = {

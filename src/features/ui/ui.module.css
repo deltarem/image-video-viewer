@@ -189,3 +189,24 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Windows high contrast takes backgrounds away, so the knob and the banner need system colours. */
+@media (forced-colors: active) {
+  .knob {
+    background: ButtonText;
+  }
+
+  .switch[aria-checked="true"] .track {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .switch[aria-checked="true"] .knob {
+    background: HighlightText;
+  }
+
+  .banner {
+    border: 1px solid CanvasText;
+  }
+}

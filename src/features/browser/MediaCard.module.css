@@ -115,3 +115,9 @@
   text-overflow: ellipsis;
   white-space: pre;
 }
+
+@media (forced-colors: active) {
+  .box {
+    outline: 1px solid GrayText;
+  }
+}

@@ -6,7 +6,7 @@ import {
   Folder16Regular,
   FolderOpen16Regular,
   Warning16Regular,
-} from "@fluentui/react-icons";
+} from "../ui/icons";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";

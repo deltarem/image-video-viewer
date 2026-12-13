@@ -81,6 +81,11 @@
   color: var(--text-muted);
 }
 
+/* The muted colour is too faint on the selected background. */
+.row[aria-selected="true"] .skipped {
+  color: var(--text-2);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

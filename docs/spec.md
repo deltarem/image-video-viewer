@@ -79,7 +79,7 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 - The server writes `roots`, `jobs` and lease rows. The worker polls `jobs` every 100 ms when idle and immediately after finishing a job.
 - The worker writes a heartbeat to `service_state` every 2 s. If the heartbeat is older than 10 s, the status endpoint reports `workerAvailable: false` and the UI shows "Indexing service stopped. Restart the app."
 - `npm run dev` also goes through the launcher (`--dev`): it bundles the worker, starts it, and runs `next dev` in place of the built server.
-- The launcher restarts a crashed worker up to 3 times. On start, the worker treats any root with `status = scanning` as interrupted and starts a new generation for it (same as Refresh).
+- The launcher restarts a crashed worker up to 3 times. On start, the worker treats any root with `status = scanning` as interrupted and starts a new generation for it (same as Refresh). Open tabs then show the "refreshed" banner from 9.8.
 
 ### 3.2 Packaging
 
@@ -94,17 +94,18 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 
 | Path | Contents |
 | --- | --- |
+| `src/proxy.ts` | Host check and content security policy for pages (8.1) |
 | `src/app/page.tsx` | Dashboard shell and client entry point |
 | `src/app/api/` | Route handlers (section 8) |
-| `src/features/browser/` | `App`, `MediaDashboard`, `Welcome` with `usePickRoot`, `FolderTree`, `Breadcrumbs`, `ScanStatus`, `MediaGrid`, `MediaCard` |
-| `src/features/ui/` | Shared controls: buttons, switch, banner, spinner (brand 9) |
+| `src/features/browser/` | `App`, `MediaDashboard`, `Welcome` with `usePickRoot`, `FolderTree`, `Breadcrumbs`, `ScanStatus`, `MoreMenu`, `MediaGrid`, `MediaCard`; which root is open in this and other tabs (`openRoot.ts`) |
+| `src/features/ui/` | Shared controls: buttons, switch, banner, spinner (brand 9), and the icons (`icons.ts`) |
 | `src/features/viewer/` | `MediaCarouselDialog`, `useCarousel`, `ImageViewer`, `VideoPlayer` |
 | `src/server/` | Session and CSRF (`http/guard.ts`), host checks, path validation (`paths.ts`, `roots/validate.ts` with `isSupportedLocation`), catalogue queries (`catalogue/`), schema (`db/schema.ts`), folder picker (`picker/`), read pool, range handling, signature sniffing |
 | `src/shared/fileAttributes.ts` | `isOnlineOnly(path)` wrapper over `GetFileAttributesW`, mockable in tests |
 | `src/worker/` | Scanner, job queue, thumbnail generators, rank builder, cancellation, purge |
 | `src/shared/` | API types, zod schemas, natural sort key function, error codes |
-| `scripts/` | `launcher.mjs`, `start.ps1`, `pick-folder.ps1`, `build-node.mjs` |
-| `tests/` | Unit, component, Playwright and performance suites; fixture generators |
+| `scripts/` | `launcher.mjs`, `app-log.mjs`, `start.ps1`, `pick-folder.ps1`, `build-node.mjs` |
+| `tests/` | Unit, component, Playwright and performance suites; fixture generators; checks to run on a real archive (`checks/`, 15.4) |
 
 ---
 
@@ -120,7 +121,7 @@ All under `%LOCALAPPDATA%\LocalMediaViewer\`:
 | `thumbs\<aa>\<bb>\<hash>.webp` | Persistent until LRU eviction or **Clear thumbnail cache** |
 | `thumbs\tmp\` | Thumbnails being written. Emptied when the worker starts. |
 | `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, durationMs, lastAccessMs) and its total size |
-| `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. Never contains absolute paths. |
+| `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. The launcher writes everything that it, the server and the worker print. Absolute paths are replaced before a line is written: `<app>`, `<data>` or `<path>`. |
 
 The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the chosen root.
 
@@ -286,6 +287,8 @@ A successful root change clears the client's tree, grid, carousel and all cached
 | Path too long or invalid name | Reason `invalid_path`, continue |
 | Root itself becomes unreadable (drive disconnected) | Stop. Set `status = failed`, `failureCode = root_unavailable` |
 
+**After a complete scan [Decision, phase 4].** When an original cannot be opened, the server checks whether the root itself is still there. If not, it sets `failureCode = root_unavailable` and leaves `status` as it is. No preview jobs start while the code is set, and a preview that fails because the root is gone is tried again later instead of being marked failed. The status endpoint checks the folder again and clears the code once it is back, so nothing has to be rescanned. A failed scan needs **Refresh**.
+
 ### 6.3 Natural sort keys
 
 One shared function in `src/shared/naturalKey.ts`, used by the scanner and in tests:
@@ -311,7 +314,7 @@ If the rank job fails for good, the worker marks the root complete with `ranksRe
 ### 6.5 Refresh
 
 - `POST /api/roots/{rootId}/refresh` with optional `{"selectedFolderId": "..."}`.
-- The server increments `activeGeneration`, inserts the new root folder, sets `status = scanning`, `ranksReady = 0`, stores the selected folder's relative path in `restorePath`, cancels old-generation jobs, enqueues a scan and a purge of the old generation.
+- The server increments `activeGeneration`, inserts the new root folder, sets `status = scanning`, `ranksReady = 0`, stores the selected folder's relative path in `restorePath` (without `selectedFolderId`, the path of an unfinished refresh is kept), cancels old-generation jobs, enqueues a scan and a purge of the old generation.
 - When the scanner inserts a folder whose `relativePath` equals `restorePath`, it sets `restoreFolderId`. The client then selects it.
 - If the scan completes without finding it, the client selects the root and shows "The folder *Trips/Beach* no longer exists."
 - Until then, the tree shows the new generation and the toolbar shows "Looking for Trips/Beach…".
@@ -369,6 +372,8 @@ Only valid when `ranksReady = 1`. Otherwise the server returns 409 `order_not_re
 - Every folder and media ID must belong to the session's active root and generation, or the route returns 404 `not_found`.
 - Error body: `{ "error": { "code": "stale_cursor", "message": "This list changed. Reloading." } }`. Messages never include absolute paths.
 - Responses send `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a CSP with at least `frame-ancestors 'none'`, `img-src 'self' blob:`, `media-src 'self' blob:`, `connect-src 'self'`. No CORS headers.
+- **[Decision, phase 4]** Responses also send `Cross-Origin-Resource-Policy: same-origin`. `SameSite=Strict` ignores the port, so without it a page from another program on this PC could show previews.
+- Pages get the same Host check and a stricter CSP: `default-src 'none'`, and scripts and styles only from the app with a nonce that is new for every request. The development server also allows `eval` and inline styles, which Next.js needs there.
 - Request bodies and query strings are validated with zod schemas from `src/shared/`. Invalid input returns 400 `invalid_request`.
 
 ### 8.2 Routes
@@ -379,7 +384,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | --- | --- |
 | `GET /api/session` *added* | Creates the session if missing (sets cookie). 200 `{ csrfToken, activeRoot: { rootId, generation, displayName, rootFolderId } \| null, tools: { ffmpeg, ffprobe }, thumbnailCacheBytes }`. `rootFolderId` lets a reloaded page show the tree without another request. |
 | `POST /api/roots/pick` | Body `{ startAt?: "lastFailed" }`. 201 `{ rootId, rootFolderId, generation, displayName }`, 204 on cancel, 409 `picker_busy`, 422 validation codes (5.3), 500 `picker_unavailable` |
-| `POST /api/roots/{rootId}/refresh` | Body `{ selectedFolderId? }`. 202 `{ generation, rootFolderId }` |
+| `POST /api/roots/{rootId}/refresh` | Body `{ selectedFolderId? }`. 202 `{ generation, rootFolderId, restorePath }`. `restorePath` is null when the root was selected |
 | `GET /api/roots/{rootId}/status` | See 8.3 |
 | `GET /api/folders/{folderId}` *added* | `{ id, name, relativePath, scanState, hasChildren, ancestors: [{ id, name }] }`, used for breadcrumbs and refresh restore |
 | `GET /api/folders/{folderId}/children` | `{ folders: [{ id, name, relativePath, hasChildren, scanState, skipReason }] }` in natural order. tech.md's "expansion state" is read as `hasChildren` and `scanState`; expansion itself is client state. |
@@ -554,7 +559,7 @@ Reference fixture (root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beach/001.
 Tabs share one session and one active root. Opening several tabs is allowed and shows no warning.
 
 - Each tab tracks the rootId and generation it is displaying.
-- Each tab learns the session's active root from `sessionActiveRootId` / `sessionActiveGeneration` in status polls (every second while scanning) and from `GET /api/session` every 5 seconds while idle.
+- Each tab learns the session's active root from `sessionActiveRootId` / `sessionActiveGeneration` in status polls: every second while scanning, every 5 seconds while idle, and when the window gets the focus. **[Decision, phase 4]** The idle poll uses the status endpoint instead of `GET /api/session`, because it also reports a lost root and a stopped worker.
 - Tabs also post `{ type: "root-changed", rootId, generation }` on a `BroadcastChannel` named `local-media-viewer` after a successful pick or refresh, so other tabs react at once.
 - On any 404 or 409 from a data route, the tab checks `GET /api/session` before showing an error.
 - When the active root or generation differs from what the tab shows, it stops polling the old root and shows a banner: "The folder was changed in another tab." (or "The folder was refreshed in another tab.") with **Load it**. The tab never reloads by itself.
@@ -633,7 +638,7 @@ On slide change and on close:
 
 A MOV file with a valid thumbnail is not assumed to be playable. Only the `<video>` element's behaviour decides. Do not use `canPlayType()` to filter: it returns an empty string for `video/quicktime` in Edge and Chrome, yet H.264 and HEVC MOV files play (spike S4).
 
-`<img>` and `<video>` only report that something failed. The viewer then sends a `HEAD` request for the original: 404 means unavailable, 422 online-only, anything else a format the browser cannot show. **Refresh** in the second message arrives with plan T4.1; until then the message offers **Change root**.
+`<img>` and `<video>` only report that something failed. The viewer then sends a `HEAD` request for the original: 404 means unavailable, 422 online-only, anything else a format the browser cannot show.
 
 ### 10.9 Closing
 
@@ -667,7 +672,7 @@ A MOV file with a valid thumbnail is not assumed to be playable. Only the `<vide
 - Write to a temp file in `thumbs\tmp\` (same volume), record it in the index, then rename it into place (atomic). The index also keeps a video's duration, so a cached video needs no new probe.
 - A damaged index is deleted and rebuilt together with the cache.
 - After each write, if the cache exceeds 1 GB, evict least recently accessed entries down to 900 MB.
-- **Clear thumbnail cache** removes the whole `thumbs` directory and index.
+- **Clear thumbnail cache** empties the index and moves the folders of `thumbs` aside, then deletes the files one by one in the background. Deleting them all at once held up every other file access: opening a photo took 11 s after clearing 20,000 thumbnails. What a crash leaves behind goes at the next start. A worker that is just writing a thumbnail tries again when its folder is being cleared.
 - **[Decision]** The cache persists between sessions and is not cleared on exit. It sits in the user's own profile with the same access permissions as the originals, and it is what makes reopening an archive fast (target P2). There is no auto-clear option in the first release. The README states where the cache lives and that it holds small copies of viewed photos.
 
 ### 11.3 Images (Sharp)
@@ -740,7 +745,7 @@ The client never sends a filesystem path.
 
 - Bind only to `127.0.0.1` on port `3210` by default (`MEDIA_VIEWER_PORT` overrides). The launcher opens `http://127.0.0.1:3210/`.
 - Session cookie: `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Max-Age` (ends when the browser session ends). Sessions are in SQLite and purged with the catalogue.
-- `SameSite=Strict` means other sites cannot load thumbnails or content through `<img>` or `<video>`. The Host check blocks DNS rebinding.
+- `SameSite=Strict` means other sites cannot load thumbnails or content through `<img>` or `<video>`, and `Cross-Origin-Resource-Policy` blocks other ports on this PC. The Host check blocks DNS rebinding.
 - Originals and thumbnails are never placed in `public/`.
 - Logs record IDs, relative paths, error codes and timings. Never absolute paths.
 - The catalogue is deleted on clean exit and at the next launch after a crash. Thumbnails persist until eviction or **Clear thumbnail cache**.
@@ -797,6 +802,9 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | U8 | Media query pages: no missing or duplicate IDs across all pages in both orders, both recursion modes |
 | U9 | Online-only handling with `isOnlineOnly` mocked: scanner sets `availability` and queues no jobs; server returns 422 without opening the file; a file that turns local is served and gets a thumbnail job |
 | U10 | `isSupportedLocation`: UNC rejected, `Network` drive type rejected, fixed, removable and `subst` drives accepted |
+| U11 | Cache clearing while the worker writes: no write fails, and every file left has its index row |
+| U12 | Log lines: absolute paths replaced, files older than 7 days removed |
+| U13 | Links put in place of a folder, a file or the root after the scan: refused for originals and previews |
 
 ### 15.2 Component tests (React Testing Library)
 
@@ -830,17 +838,20 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E15 | Open item 1, move to item 40, close: item 40's card is focused and in view. Open and close without moving: original scroll offset restored exactly | 10.9 |
 | E16 | Two tabs: change root in tab A; tab B shows the "changed in another tab" banner within 1 s (BroadcastChannel) and without it (poll, within 6 s); no error messages; **Load it** shows the new root. Repeat with the carousel open in tab B, and with Refresh instead of a root change | 9.8 |
 | E17 | Online-only items (mocked attribute): "Online only" card, no thumbnail request, carousel message, count in status text | 6.7 |
+| E18 | Accessibility: axe on every screen in both themes, every task with the keyboard only, 200% zoom, emulated high contrast | Brand 11 |
+| E19 | **Clear thumbnail cache** during a scan: no errors, cards load again | 11.2 |
+| E20 | A whole run leaves no absolute path in the log (checked after the last test) | 4.1 |
 
 ### 15.4 Manual and environment checks
 
 | ID | Check |
 | --- | --- |
 | M1 | Real Windows picker smoke test: dialog appears in front, cancel returns 204, non-ASCII path works, network drive rejected |
-| M2 | Archive unchanged: hash every file (content, size, mtime) and list all names before and after a full scan plus viewing session. NTFS last-access times are excluded. |
-| M3 | Offline: disconnect the network, run a full session, confirm no outbound connections (Resource Monitor or a firewall log) |
-| M4 | Missing FFmpeg: images work, videos show generic cards and play where supported |
+| M2 | Archive unchanged: hash every file (content, size, mtime) and list all names before and after a full scan plus viewing session. NTFS last-access times are excluded. `npm run check:session` does this with an automatic session, `npm run check:archive` around a session of your own. |
+| M3 | Offline: disconnect the network, run a full session, confirm no outbound connections (Resource Monitor or a firewall log). `npm run check:session` watches the connections of the app and its page; the disconnected run stays manual. |
+| M4 | Missing FFmpeg: images work, videos show generic cards and play where supported. `npm run check:session -- <folder> --without-ffmpeg` |
 | M5 | Performance runs from 14.3 for both sizes, results recorded in `docs/perf-results.md` |
-| M6 | Real OneDrive folder with online-only files, network disconnected: full scan and browsing; afterwards every placeholder is still online-only in Explorer and OneDrive shows no download activity. Make one file available offline mid-session and confirm it then opens. |
+| M6 | Real OneDrive folder with online-only files, network disconnected: full scan and browsing; afterwards every placeholder is still online-only in Explorer and OneDrive shows no download activity. Make one file available offline mid-session and confirm it then opens. `npm run check:archive` lists the number of online-only files and any that changed. |
 
 ---
 

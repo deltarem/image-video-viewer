@@ -1,6 +1,6 @@
 "use client";
 
-import { ErrorCircle48Regular, ImageMultiple32Regular } from "@fluentui/react-icons";
+import { ErrorCircle48Regular, ImageMultiple32Regular } from "../ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import {
@@ -13,11 +13,12 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import type { MediaItem, MediaOrder } from "@/shared/api";
 import { Button, Spinner } from "../ui/controls";
 import { MediaCarouselDialog, type Viewed } from "../viewer/MediaCarouselDialog";
-import { errorMessage } from "./api";
+import { errorMessage, isRootChanged } from "./api";
 import { gridLayout, moveIndex, PADDING, pagesForRows, retainPages } from "./gridLayout";
 import { EmptyCard, MediaCard } from "./MediaCard";
 import styles from "./MediaGrid.module.css";
@@ -39,7 +40,10 @@ export type MediaGridProps = MediaSelection & {
   /** Items found so far; a change means the lists may have grown. */
   discoveredCount: number;
   onIncludeSubfolders: () => void;
+  onRefresh: () => void;
   onChangeRoot: () => void;
+  /** Goes into the viewer while it is open. */
+  banner: ReactNode;
 };
 
 /**
@@ -55,7 +59,9 @@ export function MediaGrid({
   ranksReady,
   discoveredCount,
   onIncludeSubfolders,
+  onRefresh,
   onChangeRoot,
+  banner,
 }: MediaGridProps) {
   const selection: MediaSelection = { rootId, generation, folderId, recursive };
   const queryClient = useQueryClient();
@@ -367,7 +373,7 @@ export function MediaGrid({
             hiddenInSubfolders={!recursive && list.subtreeTotal > 0}
             onIncludeSubfolders={onIncludeSubfolders}
           />
-        ) : list.error ? (
+        ) : list.error && !isRootChanged(list.error) ? (
           <div className={styles.empty} role="alert">
             <ErrorCircle48Regular className={styles.emptyIcon} aria-hidden="true" />
             <p className={styles.emptyTitle}>{errorMessage(list.error)}</p>
@@ -384,7 +390,9 @@ export function MediaGrid({
           scanning={scanning}
           discoveredCount={discoveredCount}
           onClose={onViewerClose}
+          onRefresh={onRefresh}
           onChangeRoot={onChangeRoot}
+          banner={banner}
         />
       ) : null}
     </>

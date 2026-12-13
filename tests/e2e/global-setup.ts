@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { labelledImage } from "../fixtures/common";
@@ -14,6 +14,21 @@ import {
   WIDE_FOLDER_COUNT,
   type E2EFixtures,
 } from "./env";
+
+/**
+ * Plan T4.7: after all tests, the app's log holds no absolute path. "<path>" marks one that the
+ * launcher had to take out, so something tried to log it; that counts as well.
+ */
+async function checkLogs() {
+  const dir = path.join(E2E_DATA_DIR, "logs");
+  const names = await readdir(dir);
+  if (!names.length) throw new Error("The app wrote no log.");
+  const bad: string[] = [];
+  for (const name of names)
+    for (const line of (await readFile(path.join(dir, name), "utf8")).split("\n"))
+      if (/(?<![a-z])[a-z]:[\\/]|\\\\\w|<path>|lmv-/i.test(line)) bad.push(line);
+  if (bad.length) throw new Error(`Absolute paths in the log:\n${bad.slice(0, 20).join("\n")}`);
+}
 
 export default async function globalSetup() {
   keepAwake();
@@ -81,6 +96,7 @@ export default async function globalSetup() {
   await writeFile(E2E_FIXTURES_JSON, JSON.stringify(fixtures, null, 2));
 
   return async () => {
+    await checkLogs();
     await removeEdgeFixture(fixtures.edgeBase);
     await rm(E2E_FIXTURES_DIR, { recursive: true, force: true });
   };

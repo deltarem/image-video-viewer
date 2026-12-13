@@ -1,14 +1,26 @@
 // GET and HEAD /api/media/{id}/content (plan T3.2) and PUT /api/session/viewer (T3.4), through the
 // real route handlers.
 import { execFileSync } from "node:child_process";
-import { appendFile, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  copyFile,
+  link,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GET, HEAD } from "@/app/api/media/[mediaId]/content/route";
 import { PUT } from "@/app/api/session/viewer/route";
 import { VIEWER_LEASE_MS } from "@/server/session";
 import { isOnlineOnlyAsync } from "@/shared/fileAttributes";
-import { claimJob } from "@/worker/jobs";
+import { ThumbCache } from "@/server/thumbs/cache";
+import { claimJob, type JobRow } from "@/worker/jobs";
+import { runThumbnail } from "@/worker/thumbnails";
 import { makeBasicFixture, type BasicFixture } from "../fixtures/make-basic";
 import {
   scanAndRank,
@@ -158,6 +170,65 @@ describe("GET and HEAD /api/media/{id}/content", () => {
     const id = idOf("cover.jpg");
     cat.db.prepare("UPDATE sessions SET activeRootId = NULL").run();
     expect(await failure(await get(id))).toEqual([404, "not_found"]);
+  });
+
+  it("never reaches outside the root, for the original or the preview (T4.5)", async (t) => {
+    await scanAndRank(cat.db, rootId);
+    const outside = `${basic.root}-outside`;
+    const cover = path.join(basic.root, "cover.jpg");
+    const family = path.join(basic.root, "Family");
+    const beach = path.join(basic.root, "Trips", "Beach");
+    await mkdir(outside);
+    const secret = path.join(outside, "001.jpg");
+    await copyFile(cover, secret); // a real photo, so only the checks can refuse it
+    try {
+      // A folder and its file replaced by another folder with the same names.
+      await rm(family, { recursive: true });
+      await symlink(outside, family, "junction");
+      // A file replaced by a second name of an outside file, and by a link to it.
+      await rm(cover);
+      await link(secret, cover);
+      const linked = path.join(beach, "001.jpg");
+      await rm(linked);
+      await symlink(secret, linked, "file").catch(async (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPERM") throw err;
+        // Windows only allows file links in developer mode. The other two cases still count.
+        t.annotate("file links are not allowed on this PC");
+        await link(secret, linked);
+      });
+
+      const cache = new ThumbCache(cat.dataDir);
+      let job: JobRow | null;
+      const outcomes: string[] = [];
+      while ((job = claimJob(cat.db, "image")))
+        outcomes.push(
+          await runThumbnail(
+            { db: cat.db, cache, isOnlineOnly: async () => false, videoTools: null },
+            job,
+          ),
+        );
+      expect(outcomes).toEqual(["failed", "failed", "failed"]);
+      expect(cache.sizeBytes()).toBe(0);
+      cache.close();
+      for (const name of ["cover.jpg", "Family/001.jpg", "Trips/Beach/001.jpg"])
+        expect(await failure(await get(idOf(name))), name).toEqual([404, "file_unavailable"]);
+
+      // The whole root replaced by a junction to itself under another name.
+      const moved = `${basic.root}-moved`;
+      await rename(basic.root, moved);
+      await symlink(moved, basic.root, "junction");
+      try {
+        expect(await failure(await get(idOf("Trips/001.MOV")))).toEqual([404, "file_unavailable"]);
+      } finally {
+        await rm(basic.root);
+        await rename(moved, basic.root);
+      }
+      const intact = await get(idOf("Trips/001.MOV"));
+      expect(intact.status).toBe(200);
+      await intact.arrayBuffer();
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   it("refuses an online-only file, then serves it once it is local (U9)", async () => {

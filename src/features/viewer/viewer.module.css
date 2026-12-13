@@ -6,6 +6,7 @@
   --hover: var(--viewer-control-hover);
   --control-border: #737373;
   --focus: var(--viewer-focus);
+  --banner-info: #1f3359;
   color-scheme: dark;
   box-sizing: border-box;
   width: 100vw;
@@ -214,6 +215,13 @@
   gap: 12px;
   padding: 0 88px;
   text-align: center;
+}
+
+.messageActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .message p {

@@ -20,6 +20,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "perf": "tsx tests/perf/measure.ts",
+    "check:archive": "tsx tests/checks/archive.mts",
+    "check:session": "tsx tests/checks/session.mts",
     "fixtures:basic": "tsx tests/fixtures/make-basic.ts",
     "fixtures:edge": "tsx tests/fixtures/make-edge.ts",
     "fixtures:large": "tsx tests/fixtures/make-large.ts"
@@ -41,6 +43,7 @@
     "koffi": false
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",

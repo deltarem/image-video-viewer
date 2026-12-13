@@ -46,6 +46,25 @@ export function queueThumbnail(
   });
 }
 
+/**
+ * After the cache was emptied: previews count as not made yet, and are made again when a card asks
+ * for them. In steps, so that requests and the scanner get their turn.
+ */
+export async function forgetThumbnails(db: Db, step = 5000): Promise<void> {
+  const forget = db.prepare(
+    `UPDATE media SET thumbnailState = 'pending' WHERE rowid IN
+       (SELECT rowid FROM media WHERE thumbnailState = 'ready' LIMIT ?)`,
+  );
+  // Counted beforehand: new previews keep arriving during a scan.
+  const { n } = db
+    .prepare("SELECT count(*) AS n FROM media WHERE thumbnailState = 'ready'")
+    .get() as { n: number };
+  for (let done = 0; done < n; done += step) {
+    if (forget.run(Math.min(step, n - done)).changes === 0) return;
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
 export async function requestThumbnail(
   deps: ThumbnailRequestDeps,
   session: SessionRow,

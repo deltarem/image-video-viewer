@@ -2,8 +2,18 @@
 // Survives between sessions. The worker writes; the server reads and records accesses.
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { appDataDir } from "../config";
 
@@ -14,6 +24,8 @@ export const THUMB_SETTINGS = "v1-webp-q75-360";
 /** Recording every access would write on each card; once a minute is enough for LRU. */
 const TOUCH_EVERY_MS = 60_000;
 const EVICT_BATCH = 200;
+/** What Windows answers for a folder that is being moved or deleted at that moment. */
+const BEING_CLEARED = new Set(["ENOENT", "ENOTDIR", "EPERM", "EACCES", "EBUSY"]);
 
 // Triggers keep the total exact across both processes, so reading the size is one lookup.
 const SCHEMA = `
@@ -33,6 +45,21 @@ CREATE TRIGGER IF NOT EXISTS thumbs_removed AFTER DELETE ON thumbs
 CREATE TRIGGER IF NOT EXISTS thumbs_resized AFTER UPDATE OF bytes ON thumbs
   BEGIN UPDATE totals SET bytes = bytes - old.bytes + new.bytes; END;
 `;
+
+/**
+ * Deletes a file or folder one step at a time. A recursive `rm` starts thousands of deletions at
+ * once, and every other file access of the process waits behind them: opening a photo took 11 s
+ * after clearing 20,000 thumbnails. What cannot be deleted stays; nothing depends on it.
+ */
+async function deleteInBackground(target: string): Promise<void> {
+  try {
+    await unlink(target);
+  } catch {
+    const names = await readdir(target).catch(() => []);
+    for (const name of names) await deleteInBackground(path.join(target, name));
+    await rmdir(target).catch(() => {});
+  }
+}
 
 export type ThumbIdentity = {
   fileDev: string;
@@ -87,8 +114,29 @@ export class ThumbCache {
   }
 
   /** Worker start-up: removes files left by a crash in the middle of a write. */
-  removeUnfinished(): void {
-    if (existsSync(this.tmp)) rmSync(this.tmp, { recursive: true, force: true });
+  async removeUnfinished(): Promise<void> {
+    // The names are read at once, before this process writes anything there itself.
+    const names = existsSync(this.tmp) ? readdirSync(this.tmp) : [];
+    for (const name of names) await deleteInBackground(path.join(this.tmp, name));
+  }
+
+  /**
+   * Deletes every thumbnail, also while the worker is writing new ones. Whole folders are moved
+   * aside first, which takes a second or so, and their files are deleted after that. A folder that
+   * cannot be moved, because one of its files is being read, is deleted in place. Resolves once no
+   * old thumbnail can be found any more; `onDeleted` is for tests.
+   */
+  async clear(onDeleted: () => void = () => {}): Promise<void> {
+    this.db.prepare("DELETE FROM thumbs").run();
+    const old = path.join(this.tmp, `old-${randomUUID()}`);
+    await mkdir(old, { recursive: true });
+    for (const name of await readdir(this.root)) {
+      if (name === "tmp") continue;
+      const dir = path.join(this.root, name);
+      await rename(dir, path.join(old, name)).catch(() => deleteInBackground(dir));
+    }
+    // What is left after a crash goes at the next start, with everything else in tmp.
+    void deleteInBackground(old).then(onDeleted);
   }
 
   file(key: string): string {
@@ -142,23 +190,39 @@ export class ThumbCache {
     const target = this.file(key);
     const temp = path.join(this.tmp, `${randomUUID()}.webp`);
     await mkdir(this.tmp, { recursive: true });
-    await mkdir(path.dirname(target), { recursive: true });
     await writeFile(temp, data);
-    this.db
-      .prepare(
-        `INSERT INTO thumbs (key, bytes, durationMs, lastAccessMs) VALUES (?, ?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET bytes = excluded.bytes, durationMs = excluded.durationMs,
-           lastAccessMs = excluded.lastAccessMs`,
-      )
-      .run(key, data.length, durationMs, Date.now());
-    try {
-      await rename(temp, target);
-    } catch (err) {
-      await rm(temp, { force: true });
-      // Windows refuses to replace a file that is being read. Same key, same picture: keep it.
-      if (!existsSync(target)) throw err;
-    }
+    const record = this.db.prepare(
+      `INSERT INTO thumbs (key, bytes, durationMs, lastAccessMs) VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET bytes = excluded.bytes, durationMs = excluded.durationMs,
+         lastAccessMs = excluded.lastAccessMs`,
+    );
+    const entry = [key, data.length, durationMs, Date.now()] as const;
+    record.run(...entry);
+    await this.putInPlace(temp, target);
+    // clear() may have emptied the index since. Without a row the file would never be evicted.
+    if (!this.db.prepare("SELECT 1 FROM thumbs WHERE key = ?").get(key)) record.run(...entry);
     await this.evict();
+  }
+
+  private async putInPlace(temp: string, target: string): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await mkdir(path.dirname(target), { recursive: true });
+        return await rename(temp, target);
+      } catch (err) {
+        // Windows refuses to replace a file that is being read. Same key, same picture: keep it.
+        const there = existsSync(target);
+        // clear() may be moving or deleting the folder just now, which takes a few milliseconds.
+        const code = (err as NodeJS.ErrnoException).code ?? "";
+        if (!there && attempt < 10 && BEING_CLEARED.has(code)) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 10));
+          continue;
+        }
+        await rm(temp, { force: true });
+        if (there) return;
+        throw err;
+      }
+    }
   }
 
   /** Above the limit, removes the least recently used entries down to the target. */

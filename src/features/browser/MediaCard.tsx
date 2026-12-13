@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  Cloud20Regular,
-  ImageOff20Regular,
-  Play12Filled,
-  Video20Regular,
-} from "@fluentui/react-icons";
+import { Cloud20Regular, ImageOff20Regular, Play12Filled, Video20Regular } from "../ui/icons";
 import { memo, useCallback, useEffect, useMemo } from "react";
 import type { MediaItem } from "@/shared/api";
 import styles from "./MediaCard.module.css";

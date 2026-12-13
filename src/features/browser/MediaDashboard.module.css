@@ -29,8 +29,29 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 4px 8px;
+}
+
+.statusArea {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
+}
+
+.restoring {
+  margin-right: 8px;
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
 }
 
 @media (max-width: 900px) {
@@ -59,9 +80,13 @@
 }
 
 .splitter:hover,
-.splitter:focus-visible,
 .splitter[data-dragging] {
   background: var(--control-border);
+}
+
+.splitter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
 }
 
 .gridPanel {

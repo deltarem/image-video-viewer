@@ -1,6 +1,6 @@
 "use client";
 
-import { Add20Regular, Subtract20Regular } from "@fluentui/react-icons";
+import { Add20Regular, Subtract20Regular } from "../ui/icons";
 import {
   useEffect,
   useEffectEvent,

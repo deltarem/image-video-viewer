@@ -1,11 +1,12 @@
 // Runs one thumbnail job (spec 11). Every job ends with the item ready, failed or, when the file
 // turned into a cloud placeholder, marked online-only. Results for retired roots are dropped.
+import { noteIfRootLost } from "@/server/catalogue/roots";
 import { FileError, openOriginal, type CatalogueFile } from "@/server/files/openOriginal";
 import type { Db } from "@/server/db/open";
 import { thumbKey, type ThumbCache } from "@/server/thumbs/cache";
 import type { MediaKind } from "@/shared/mediaTypes";
 import { imageThumbnail, probeDuration, videoThumbnail, type VideoTools } from "./generate";
-import { finishJob, type JobRow } from "./jobs";
+import { finishJob, retryJob, type JobRow } from "./jobs";
 
 export type ThumbnailDeps = {
   db: Db;
@@ -15,11 +16,14 @@ export type ThumbnailDeps = {
   videoTools: VideoTools | null;
 };
 
-export type ThumbnailOutcome = "ready" | "failed" | "unavailable" | "online_only" | "cancelled";
+export type ThumbnailOutcome =
+  "ready" | "failed" | "unavailable" | "online_only" | "cancelled" | "postponed";
 
 type Target = CatalogueFile & { kind: MediaKind; durationMs: number | null };
 
 const ACTIVE_CHECK_MS = 250;
+/** How long a preview waits after its drive was found to be gone. */
+const ROOT_LOST_MS = 5000;
 
 type Result =
   | { outcome: "ready"; key: string; mime: string; durationMs: number | null }
@@ -94,6 +98,14 @@ export async function runThumbnail(deps: ThumbnailDeps, job: JobRow): Promise<Th
     result = await produce(deps, target, abort.signal);
   } finally {
     clearInterval(watch);
+  }
+  // FFmpeg reports a drive that disappears in the middle as a file it cannot read.
+  if (
+    result.outcome === "failed" &&
+    (await noteIfRootLost(db, { ...job, canonicalPath: target.canonicalPath }))
+  ) {
+    retryJob(db, job.id, ROOT_LOST_MS);
+    return "postponed";
   }
 
   return db

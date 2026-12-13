@@ -232,24 +232,27 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ## 8. Phase 4: Hardening
 
-- [ ] **T4.1 Refresh.** The **Refresh** button in the viewer's "file unavailable" message (spec 10.8). New generation, `restorePath` and `restoreFolderId`, "Looking for…" text, fallback to the root with a notice, purge of the old generation.
+- [x] **T4.1 Refresh.** The **Refresh** button in the viewer's "file unavailable" message (spec 10.8). New generation, `restorePath` and `restoreFolderId`, "Looking for…" text, fallback to the root with a notice, purge of the old generation.
   Spec 6.5. Done when: E8 passes.
 - [ ] **T4.2 Unavailable files and lost root.** `file_unavailable` in grid and viewer, root failure banner, scanner stop on a disconnected drive.
   Spec 6.2, 9.7, 10.8. Done when: E9 passes with a real USB drive pulled mid-session (manual) and a deleted file (automated).
-- [ ] **T4.3 Several tabs.** Status fields, idle session polling, BroadcastChannel, check-before-error, banner inside the dialog.
+  Automated part done, also with the whole folder moved away. Open: the real USB drive.
+- [x] **T4.3 Several tabs.** Status fields, idle session polling, BroadcastChannel, check-before-error, banner inside the dialog.
   Spec 9.8. Done when: E16 passes.
-- [ ] **T4.4 Security headers and CSP.** Full header set, CSP with nonces as Next.js documents, `frame-ancestors 'none'`.
+- [x] **T4.4 Security headers and CSP.** Full header set, CSP with nonces as Next.js documents, `frame-ancestors 'none'`.
   Spec 8.1, 13. Done when: E12 passes and the browser console shows no CSP violations.
-- [ ] **T4.5 Junctions and changed paths.** A junction added after scanning, a file swapped for a link, a file replaced with different content.
+- [x] **T4.5 Junctions and changed paths.** A junction added after scanning, a file swapped for a link, a file replaced with different content.
   Spec 12.1. Done when: each returns `file_unavailable` and nothing outside the root is ever served.
-- [ ] **T4.6 Clear thumbnail cache.** Menu item with size, `POST /api/cache/clear`, cards return to pending and regenerate.
+- [x] **T4.6 Clear thumbnail cache.** Menu item with size, `POST /api/cache/clear`, cards return to pending and regenerate.
   Spec 8.2, 11.2. Done when: clearing during a scan causes no errors.
-- [ ] **T4.7 Logging.** Daily log file, 7-day retention, no absolute paths (test by scanning the log for the root path).
+- [x] **T4.7 Logging.** Daily log file, 7-day retention, no absolute paths (test by scanning the log for the root path).
   Spec 4.1, 13. Done when: a full Playwright run leaves no absolute paths in the logs.
 - [ ] **T4.8 Archive and offline checks.** Scripts for M2 (before and after hashes) and M3 (offline run).
   Done when: M2, M3 and M6 pass.
+  Scripts done; M2, M3 and M4 pass on the edge fixture. Open: a run with the network disconnected, and M6 on a real OneDrive folder.
 - [ ] **T4.9 Accessibility pass.** Keyboard-only walkthrough, Narrator check, 200% zoom, Windows High Contrast, axe scan in Playwright.
   Brand 11. Done when: no axe violations at serious or critical level, and the walkthrough completes every task.
+  Automated part done. Open: Narrator, and High Contrast on a real Windows desktop.
 
 **Phase 4 exit:** E8, E9, E12, E16, M2 to M4 and M6 pass.
 

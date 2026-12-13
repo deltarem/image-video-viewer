@@ -1,5 +1,12 @@
-// Root switching, picker lock and scan status (spec 5.3, 8.3).
-import type { ActiveRoot, ScanStatus, SkippedEntry, StatusResponse } from "@/shared/api";
+// Root switching, refresh, picker lock and scan status (spec 5.3, 6.5, 8.3).
+import { opendir } from "node:fs/promises";
+import type {
+  ActiveRoot,
+  RefreshResponse,
+  ScanStatus,
+  SkippedEntry,
+  StatusResponse,
+} from "@/shared/api";
 import { nameKey } from "@/shared/naturalKey";
 import { WORKER_STALE_MS } from "../config";
 import { getServiceValue, type Db } from "../db/open";
@@ -108,6 +115,105 @@ export function commitNewRoot(
   return commit.immediate();
 }
 
+/**
+ * Starts a root over as a new generation: empty counts, a new root folder, a new scan, and a purge
+ * of everything the old generation left behind. Call it inside a transaction.
+ */
+export function startGeneration(
+  db: Db,
+  root: Pick<RootRow, "id" | "activeGeneration" | "displayName">,
+): { generation: number; rootFolderId: string } {
+  const now = Date.now();
+  const generation = root.activeGeneration + 1;
+  db.prepare(
+    `UPDATE roots SET activeGeneration = ?, status = 'scanning', failureCode = NULL, discoveredCount = 0,
+       skippedCount = 0, onlineOnlyCount = 0, ranksReady = 0, restoreFolderId = NULL,
+       scanStartedAtMs = ?, scanCompletedAtMs = NULL WHERE id = ?`,
+  ).run(generation, now, root.id);
+  db.prepare(
+    `UPDATE jobs SET state = 'cancelled', updatedAtMs = ?
+     WHERE rootId = ? AND generation < ? AND state IN ('queued', 'running') AND type != 'purge'`,
+  ).run(now, root.id, generation);
+  const rootFolderId = insertRootFolder(db, root.id, generation, root.displayName);
+  enqueueJob(db, root.id, generation, "scan", 0);
+  enqueueJob(db, root.id, generation, "purge", 9);
+  return { generation, rootFolderId };
+}
+
+/**
+ * Refresh (spec 6.5). The scanner looks for the selected folder by its path. Without a
+ * `selectedFolderId` it looks for the same folder as before: the last scan had not found it yet.
+ */
+export function refreshRoot(
+  db: Db,
+  session: SessionRow,
+  rootId: string,
+  selectedFolderId?: string,
+): RefreshResponse {
+  return db
+    .transaction((): RefreshResponse => {
+      const active = sessionActive(db, session);
+      const root = getRoot(db, rootId);
+      if (!root || rootId !== active.sessionActiveRootId)
+        throw new ApiError("root_changed", active);
+      let { restorePath } = root;
+      if (selectedFolderId) {
+        const folder = db
+          .prepare(
+            "SELECT relativePath FROM folders WHERE id = ? AND rootId = ? AND generation = ?",
+          )
+          .get(selectedFolderId, rootId, root.activeGeneration) as
+          { relativePath: string } | undefined;
+        if (!folder) throw new ApiError("not_found");
+        restorePath = folder.relativePath || null;
+      }
+      db.prepare("UPDATE roots SET restorePath = ? WHERE id = ?").run(restorePath, rootId);
+      return { ...startGeneration(db, root), restorePath };
+    })
+    .immediate();
+}
+
+/** False when the folder is gone, for example because its drive was disconnected. */
+export async function isReachable(folder: string): Promise<boolean> {
+  try {
+    const dir = await opendir(folder);
+    await dir.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Called when a file could not be opened. Tells one missing file from a missing root, and in that
+ * case records it, which shows the banner and holds back previews (spec 6.2, 9.7).
+ */
+export async function noteIfRootLost(
+  db: Db,
+  root: { rootId: string; generation: number; canonicalPath: string },
+): Promise<boolean> {
+  if (await isReachable(root.canonicalPath)) return false;
+  db.prepare(
+    `UPDATE roots SET failureCode = 'root_unavailable'
+     WHERE id = ? AND activeGeneration = ? AND failureCode IS NULL`,
+  ).run(root.rootId, root.generation);
+  return true;
+}
+
+/**
+ * Once the drive is back everything works as before, so the mark is taken away again. Only a scan
+ * that stopped half-way needs a Refresh.
+ */
+export async function noteIfRootReturned(db: Db, rootId: string): Promise<void> {
+  const root = getRoot(db, rootId);
+  if (!root || root.status === "failed" || root.failureCode !== "root_unavailable") return;
+  if (await isReachable(root.canonicalPath))
+    db.prepare("UPDATE roots SET failureCode = NULL WHERE id = ? AND activeGeneration = ?").run(
+      rootId,
+      root.activeGeneration,
+    );
+}
+
 /** Cancels a root's work and queues the removal of its rows. */
 export function retireRoot(db: Db, rootId: string): void {
   db.prepare(
@@ -159,19 +265,27 @@ export function workerAvailable(db: Db): boolean {
   return Date.now() - beat < WORKER_STALE_MS;
 }
 
-export function scanStatus(db: Db, session: SessionRow, rootId: string): StatusResponse {
+/** What the session has open now. A tab that shows something else is out of date (spec 9.8). */
+function sessionActive(
+  db: Db,
+  session: SessionRow,
+): Pick<StatusResponse, "sessionActiveRootId" | "sessionActiveGeneration"> {
   const current = (
     db.prepare("SELECT activeRootId FROM sessions WHERE id = ?").get(session.id) as {
       activeRootId: string | null;
     }
   ).activeRootId;
-  const active = current ? getRoot(db, current) : null;
-  const sessionActive = {
-    sessionActiveRootId: active?.id ?? null,
-    sessionActiveGeneration: active?.activeGeneration ?? null,
+  const root = current ? getRoot(db, current) : null;
+  return {
+    sessionActiveRootId: root?.id ?? null,
+    sessionActiveGeneration: root?.activeGeneration ?? null,
   };
+}
+
+export function scanStatus(db: Db, session: SessionRow, rootId: string): StatusResponse {
+  const active = sessionActive(db, session);
   const root = getRoot(db, rootId);
-  if (!root || root.id !== current) throw new ApiError("root_changed", sessionActive);
+  if (!root || root.id !== active.sessionActiveRootId) throw new ApiError("root_changed", active);
 
   const entries = db
     .prepare(
@@ -183,7 +297,7 @@ export function scanStatus(db: Db, session: SessionRow, rootId: string): StatusR
   return {
     rootId: root.id,
     generation: root.activeGeneration,
-    ...sessionActive,
+    ...active,
     status: root.status,
     failureCode: root.failureCode,
     discoveredCount: root.discoveredCount,

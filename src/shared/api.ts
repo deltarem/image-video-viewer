@@ -19,6 +19,15 @@ export type PickRequest = { startAt?: "lastFailed" };
 
 export type PickResponse = ActiveRoot;
 
+export type RefreshRequest = { selectedFolderId?: string };
+
+export type RefreshResponse = {
+  generation: number;
+  rootFolderId: string;
+  /** Relative path of the folder the new scan looks for, to select it again (spec 6.5). */
+  restorePath: string | null;
+};
+
 export type ScanStatus = "scanning" | "complete" | "failed" | "cancelled";
 
 export type SkipReason = "access_denied" | "link" | "io_error" | "invalid_path";

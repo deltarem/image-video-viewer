@@ -1,5 +1,5 @@
 // Job queue in SQLite (spec 3.1).
-import { enqueueJob, insertRootFolder } from "@/server/catalogue/roots";
+import { enqueueJob, startGeneration } from "@/server/catalogue/roots";
 import type { Db } from "@/server/db/open";
 
 /** Each lane has its own concurrency limit (spec 11.1). "control" holds scan, rank and purge. */
@@ -22,6 +22,17 @@ const LAST_REQUESTED_PRIORITY = 2;
 /** Atomically takes the lane's next queued job (lowest priority number, then oldest). */
 export function claimJob(db: Db, lane: JobLane = "control"): JobRow | null {
   const now = Date.now();
+  // With the drive gone every preview would fail. They wait until it is back (spec 6.2).
+  if (
+    lane !== "control" &&
+    !db
+      .prepare(
+        `SELECT 1 FROM roots r JOIN sessions s ON s.activeRootId = r.id
+         WHERE r.failureCode IS NULL LIMIT 1`,
+      )
+      .get()
+  )
+    return null;
   const viewing =
     lane !== "control" &&
     db.prepare("SELECT 1 FROM sessions WHERE viewerLeaseUntilMs > ? LIMIT 1").get(now);
@@ -102,19 +113,7 @@ export function recoverInterrupted(db: Db): { restarted: string[]; retired: stri
         continue;
       }
       if (r.queued) continue;
-      const generation = r.activeGeneration + 1;
-      db.prepare(
-        `UPDATE roots SET activeGeneration = ?, status = 'scanning', failureCode = NULL, discoveredCount = 0,
-           skippedCount = 0, onlineOnlyCount = 0, ranksReady = 0, restoreFolderId = NULL,
-           scanStartedAtMs = ?, scanCompletedAtMs = NULL WHERE id = ?`,
-      ).run(generation, now, r.id);
-      db.prepare(
-        `UPDATE jobs SET state = 'cancelled', updatedAtMs = ?
-         WHERE rootId = ? AND generation < ? AND state = 'queued' AND type != 'purge'`,
-      ).run(now, r.id, generation);
-      insertRootFolder(db, r.id, generation, r.displayName);
-      enqueueJob(db, r.id, generation, "scan", 0);
-      enqueueJob(db, r.id, generation, "purge", 9);
+      startGeneration(db, r);
       restarted.push(r.id);
     }
     return { restarted, retired };

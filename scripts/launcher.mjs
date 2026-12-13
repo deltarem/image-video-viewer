@@ -7,7 +7,8 @@
 // 1. Deletes the catalogue left by a previous session or crash (spec 4.1, 13).
 // 2. Checks the build, Node and FFmpeg.
 // 3. Starts the worker and the Next.js server, opens the browser.
-// 4. Restarts a crashed worker up to 3 times.
+// 4. Restarts a crashed worker up to 3 times. Everything the processes print also goes to the log
+//    file of the day (spec 4.1).
 // 5. On Ctrl+C, SIGTERM, or a "stop" line on stdin: stops both and deletes the catalogue.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -16,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { createLog } from "./app-log.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(repo);
@@ -35,12 +37,14 @@ const dataDir = path.resolve(
 const url = `http://127.0.0.1:${port}/`;
 const MAX_WORKER_RESTARTS = 3;
 
+const print = createLog(path.join(dataDir, "logs"), { "<app>": repo, "<data>": dataDir });
+
 function log(message) {
-  console.log(`[launcher] ${message}`);
+  print("launcher", message);
 }
 
 function fail(message) {
-  console.error(`[launcher] ${message}`);
+  log(message);
   process.exit(1);
 }
 
@@ -95,7 +99,7 @@ let server = null;
 let workerRestarts = 0;
 
 function prefix(stream, tag) {
-  readline.createInterface({ input: stream }).on("line", (line) => console.log(`[${tag}] ${line}`));
+  readline.createInterface({ input: stream }).on("line", (line) => print(tag, line));
 }
 
 function startWorker() {

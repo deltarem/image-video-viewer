@@ -1,6 +1,6 @@
 "use client";
 
-import { ErrorCircle20Regular } from "@fluentui/react-icons";
+import { ErrorCircle20Regular } from "../ui/icons";
 import { Button } from "../ui/controls";
 import { AppIcon } from "./AppIcon";
 import { canRetry, type PickRootState } from "./usePickRoot";
