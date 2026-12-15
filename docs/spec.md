@@ -1042,7 +1042,7 @@ These were open after the first draft. Each is now decided and reflected in the 
 | 5 | Clearing thumbnails on exit | No. Cache persists, manual clear shows its size, README documents the location. | The cache has the same access permissions as the originals and is needed for target P2. A temporary-cache launcher option can be added later if wanted. | 8.2, 9.1, 11.2 |
 | 6 | "Useful previews first, upgrade in place" | Placeholder, then 360 px thumbnail, then the original in the carousel shown over the scaled thumbnail. No embedded-JPEG preview step unless P1 fails in milestone 2. | Sharp makes a 360 px thumbnail from a 12 MP JPEG in tens of milliseconds, well inside the 2 s budget. Embedded previews add a dependency, a second cache entry and often wrong rotation. | 10.3, 16 |
 | 7 | Where exports may be saved | Any folder the user picks, inside the root or not, as a new file that never replaces another | The user's choice. The grid shows files saved inside the root after a Refresh. | 1.1, 13, 18.8 |
-| 8 | Saving a cut-only video | A choice: **Exact** (encoded again, default) or **Keep original quality** (copied, cuts move to keyframes) | The user's choice. Exact matches what was chosen on the timeline; copying keeps every bit but not the exact frame. | 18.4, 18.6 |
+| 8 | Saving a cut-only video | A choice: **Exact** (encoded again, default) or **Keep original quality** (copied, the start moves to a keyframe), the latter only when the start or end is removed | The user's choice. Exact matches what was chosen on the timeline; copying keeps every bit but not the exact frame. Copied joins went out of sync in the spike, so copying is for trimming only. | 18.4, 18.6 |
 | 9 | Output formats | The export dialog asks: MP4 H.264, MP4 H.265, WebM VP9, or the original format when copying | The user's choice, with MP4 H.264 as the default from video-edit-intend.md. | 18.6 |
 | 10 | Hardware encoding | Two-pass software for a target size; hardware, when found, without one; software as fallback | The user's choice. Two passes hit the size (1.5 to 2.7 % under in a test); hardware is faster but misses it by more. | 18.6 |
 
@@ -1113,10 +1113,10 @@ Rules that hold throughout:
 - A list under the tool bar shows each section with its start and end as editable times (`m:ss.s` or `h:mm:ss.s`), its length, and **Restore**, which takes it out of the list.
 - Sections are kept in time order. Sections that touch or overlap become one.
 - At least one second must remain. At most 100 sections. Times outside the video are refused with the reason next to the field.
-- **Preview result** (a switch): playback jumps over removed sections. Seeking into a removed section goes to its end. With a converted video (12.3) every jump starts the conversion again at that place, so the preview can pause briefly there.
+- **Preview result** (a switch): playback jumps over removed sections, checked on every frame with `requestVideoFrameCallback`, so one or two frames of a section can show. Seeking into a removed section goes to its end. The picture stops for under 60 ms at a jump. With a converted video (12.3), a jump past the segments already made starts the conversion again there, and the picture stops for about 0.7 s (spikes.md S9).
 - **Cut mode**, for exports without a target size:
   - **Exact** (default): every cut lands on the frame chosen. The video is encoded again in high quality (18.6).
-  - **Keep original quality**: video and sound are copied without encoding. Each removed section can start and end up to one keyframe interval away from the times chosen, often 1 to 2 seconds and up to 10 seconds in some camera files. The note under the choice says so.
+  - **Keep original quality**: video and sound are copied without encoding. **[Decision]** Only when one continuous part remains, that is when sections are removed only at the start and the end. The start moves to the nearest keyframe, by at most half the distance between keyframes, which depends on the camera. The timeline shows where it will be. The end can be a frame or two later. With a section removed in the middle the choice is disabled, with the note "Only for removing the start or the end. Removing a part in the middle needs Exact." Copied joins drift out of sync by 60 to 300 ms each (spikes.md S7).
 
 ### 18.5 Compress tool
 
@@ -1126,8 +1126,8 @@ Rules that hold throughout:
   - Total bitrate `T = B × 8 × 0.97 / D`. The 3 % is for the container. Measured with two-pass libx264: 1.5 to 2.7 % under the target for 2, 4 and 8 MB.
   - Sound: AAC stereo, 128 kbps, or 96 kbps when `T` is below 1 Mbps. Opus for WebM at the same rates.
   - Video bitrate `V = T − sound`.
-  - Resolution: the original, unless the video bitrate gives fewer than 0.05 bits per pixel per frame (0.035 for H.265 and VP9). Then the next step down from 2160, 1440, 1080, 720, 540, 480, 360 lines (on the shorter side) that reaches it. Never larger than the original. The aspect ratio stays, with even numbers.
-  - These thresholds are starting values. They are checked against the format samples before release (U18).
+  - Resolution: the original, unless the video bitrate gives fewer than 0.035 bits per pixel per frame. Then the next step down from 2160, 1440, 1080, 720, 540, 480, 360 lines (on the shorter side) that reaches it. Never larger than the original. The aspect ratio stays, with even numbers.
+  - The threshold comes from two-pass libx264 on generated video (spikes.md S8). It is used for H.265 and VP9 too, which were not measured. It is checked against real footage before release (U18).
 - Warnings, shown in the panel and again in the export dialog:
   - Target at or above the expected size without compression: "This is already smaller than the target. Compressing would only lose quality." Export then ignores the target.
   - Resolution lower than half the original, or below 0.05 bits per pixel at 360 lines: "The video will look noticeably worse at this size."
@@ -1162,9 +1162,9 @@ Rules that hold throughout:
 
 - **Encoded exports**: the kept ranges become `trim` and `atrim` pairs joined by the `concat` filter in one `-filter_complex`, followed by the picture filters. Both streams are cut by the same times, so they stay in sync. Measured on a 60 s sample with three kept ranges: video and sound both exactly 34.5 s.
   - With a target size: two-pass libx264, libx265 or libvpx-vp9 at the bitrate from 18.5. Pass 1 writes no video, only its log file.
-  - Without: libx264 CRF 18 preset medium, libx265 CRF 22, libvpx-vp9 CRF 31 with `-b:v 0`. If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, at a similar quality setting, with the software encoder as the fallback if it fails in the first second.
+  - Without: libx264 CRF 18 preset medium, libx265 CRF 22, libvpx-vp9 CRF 31 with `-b:v 0`. If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, with the software encoder as the fallback if it fails in the first second. Quick Sync: `h264_qsv -global_quality 21` and `hevc_qsv -global_quality 20`, preset medium. On generated video these came within 2 VMAF points of libx264 CRF 18 at 5 to 8 times the speed (spikes.md S8).
   - Sound as in 18.5 when compressing, otherwise AAC 192 kbps (Opus 160 kbps for WebM). Only the first sound track. No subtitles. Rotation is applied to the picture.
-- **Keep original quality**: an `ffconcat` list names the original once for each kept range, with `inpoint` and `outpoint`, read with `-f concat -c copy`. One run, no parts written. Measured on the same sample: 0.3 s, video and sound within 25 ms of each other. Offered for MP4, MOV, M4V, 3GP, MKV, WebM, MTS and M2TS. Other containers are encoded.
+- **Keep original quality** (one kept part, 18.4): an `ffconcat` list names the original once, with `inpoint` and `outpoint`, read with `-f concat -c copy`. One run, no parts written. Both points count in the file's own clock (MPEG-TS files start at about 1.4 s). `inpoint` is the keyframe's display time for MP4, MOV, M4V, 3GP, MKV and WebM, and 1 ms before the keyframe's decoding time for MTS and M2TS, where the concat demuxer would otherwise drop the keyframe. Measured on generated samples in all nine: 0.1 to 0.3 s, video and sound within 1 ms (spikes.md S7). Other containers are encoded.
 - `-map_metadata 0` keeps the recording date in the header, so the new file sorts next to its original in date order (6.8).
 - **Hardware encoders**: at start the worker tries a one-frame encode with `h264_qsv`, `hevc_qsv`, `h264_nvenc`, `hevc_nvenc`, `h264_amf` and `hevc_amf`, and remembers those that work. FFmpeg lists all of them whether the hardware is there or not. On the reference PC the two Quick Sync encoders work and the others fail. Hardware is never used for a target size: its single pass misses the size by more.
 - FFmpeg runs at the worker's below-normal priority (11.1), with `-progress pipe:1`. Percent is `(finished passes + out_time / D) / passes`. The remaining time is `elapsed × (1 − p) / p`.
@@ -1221,9 +1221,10 @@ src/app/api/exports/       routes of 18.9
 ### 18.11 Limits and checks before building
 
 - One export at a time. The viewer can play other videos meanwhile, but both use the CPU, so a converted video (12.3) may stall during an export.
-- Exports of 4K are slow on the reference PC: two-pass libx264 runs well below real time. The dialog shows the estimate before starting.
+- Exports of 4K are slow on the reference PC. Worked out from generated, grainy video: 30 minutes of 4K take about 4 hours with two-pass libx264, 9.5 hours with two-pass libx265, and 1 hour with Quick Sync (spikes.md S8). The dialog shows the estimate before starting.
 - Only the first sound track, no subtitles, and HDR becomes flat SDR when encoded, as in 12.3 (unverified).
-- **To prove in a spike first** (as in plan.md's spikes): copy cutting with `ffconcat` for each container in 18.6 and the format samples, Quick Sync quality settings, the preview jumps of 18.4 with a converted video, the bits-per-pixel thresholds of 18.5, and the speed of a 30-minute 4K export. Only an MP4 with H.264 and AAC was tried so far.
+- **Spikes done** (spikes.md S7 to S9): copy cutting, Quick Sync settings, the resolution threshold, 4K speed, preview jumps. The user chose generated video for them, so their figures are rough estimates until checked with real footage.
+- **Still open:** libx265 CRF 22 scored 1.6 to 4 VMAF points below libx264 CRF 18, and VP9 at `cpu-used 2` ran at under 4 frames per second at 1080p. Both settings need another look before building.
 
 ---
 

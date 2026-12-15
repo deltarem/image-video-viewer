@@ -159,3 +159,116 @@ Same pattern as the synthetic tree, about 1 s slower overall. The async check st
 This confirms spec 6.7: only the attribute check catches placeholders, and reading metadata does not trigger a download.
 
 **Not verified:** that "Always keep on this device" clears the flag. It changes your OneDrive state, so it is left as a manual check: pin one placeholder in Explorer and rerun the harness.
+
+---
+
+## S7 Cutting without encoding (video editing)
+
+For spec 18.11, run on 2026-12-15 with FFmpeg 9.1. **Harness:** `spikes/s7-edit-cuts.ts` (`--keep 7.7-15.2` for other parts, `--absolute` for points in the file's own clock, `--only <name>`).
+
+**Method.** A 20 s 720p source in each of nine containers, H.264 or H.265 with B-frames and a keyframe every 2 s (VP9 for WebM). Every frame shows a different picture, and the sound is a tone that rises by 400 Hz a second. So for every frame and every moment of sound of a result, the harness finds where in the source it came from. "Drift" is the sound's place minus the picture's place in each kept part. Kept: 0 to 3.3, 7.7 to 12.2 and 15.9 to 20 s, so the result has two joins.
+
+**Two kept parts or more.** Drift in the second and third part, in ms:
+
+| Method | MP4, MOV, M4V, 3GP (H.264, AAC) | MKV (H.264) | MKV (H.265) | WebM (VP9, Opus) | MTS, M2TS (H.264, AC-3) |
+| --- | --- | --- | --- | --- | --- |
+| Encoded: `trim` and `concat` filters, libx264 CRF 18 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 5, 5 (as in the first part) |
+| Copied: one concat list, parts at the times chosen | Picture starts at the keyframe before; 1,776 and 4,408 | Same | Same, and decoding errors | Same | Frames out of order |
+| Copied: one concat list, parts starting on keyframes | 92, 180 | 71, 137 | 156, 308, frames out of order | **1, 1** | Frames out of order |
+| Copied: each part to a file, then the files joined | 60, 136 | Starts a keyframe early; 172, 300 | Same, and decoding errors | 21, 42 | 111, 225 |
+
+Copied joins are out of sync by 60 to 300 ms per join for H.264 and H.265, and grow with every join. Only VP9 with Opus stays in sync. FFmpeg reports "non monotonically increasing dts" at the joins.
+
+**One kept part** (only the start or end removed). Copying is in sync, 0 to 1 ms, in all nine containers, if the part starts on a keyframe and `inpoint` is set the way each container needs:
+
+- MP4, MOV, M4V, 3GP, MKV, WebM: `inpoint` at the keyframe's display time.
+- MTS, M2TS: times count from the file's own start (1.46 s here), and the concat demuxer drops a keyframe whose decoding time is before `inpoint`. The keyframe shown at 9.467 s is decoded at 9.400 s, so `inpoint` 9.399 keeps it and anything from 9.45 loses it. Measured by counting frames for `inpoint` 8.0, 9.0, 9.3 (kept) and 9.45, 9.466, 9.5, 10.0 (next keyframe).
+- The MTS rule applied to MP4, MKV and WebM starts them a keyframe early. Seeking with `-ss` before the input started MKV a keyframe early even half a frame after the keyframe.
+- The end is one or two frames after `outpoint` (12.23 s for 12.2).
+
+**Speed.** Copying took 0.1 to 0.3 s. Encoding 20 s of 720p took 2.7 to 6.6 s.
+
+**Correction.** The earlier check behind spec 18.6 ("0.3 s, video and sound within 25 ms") compared the lengths of the streams. They match even when the picture starts seconds early, so that check could not see the problem.
+
+**Not tested:** real camera files (all sources here were generated), open GOPs, variable frame rate, files with edit lists.
+
+---
+
+## S8 Encoder settings for exports
+
+For spec 18.5, 18.6 and 18.11, run on 2026-12-15. **Harness:** `spikes/s8-edit-encode.ts quality|ladder|speed`.
+
+**Rough estimates only.** At the user's choice, the sources are generated, not camera footage: "hard" is a zooming fractal full of fine detail with grain like a camera sensor, and "easy" is the test pattern with light grain. Real video should fall between them, but that is unverified. Quality is VMAF against the lossless source (100 = no visible difference; about 93 and up is usually hard to tell apart). Frames are paired by number, because MKV and WebM round times to whole milliseconds and pairing by time put some frames next to their neighbour (the first trial scored 66 for a 46 Mbit/s encode).
+
+**Without a target size** (1080p, 10 s; size in Mbit/s, speed in frames per second):
+
+| Encoder and setting | Hard: size, VMAF | Easy: size, VMAF | Speed |
+| --- | --- | --- | --- |
+| libx264 CRF 18 medium (spec default) | 46.0, 97.3 | 13.1, 98.3 | 7 to 11 |
+| h264_qsv quality 18 medium | 51.2, 94.7 | 11.3, 97.5 | 50 to 55 |
+| h264_qsv quality 21 medium | 47.3, 95.3 | 10.4, 98.0 | 58 to 68 |
+| h264_qsv quality 24 medium | 27.7, 92.1 | 7.2, 96.4 | 53 to 70 |
+| h264_qsv quality 27 medium | 15.0, 87.5 | 5.0, 94.8 | 66 to 69 |
+| libx265 CRF 22 medium (spec default) | 18.0, 93.3 | 7.9, 96.7 | 7 to 12 |
+| hevc_qsv quality 20 medium | 31.0, 94.1 | 12.6, 98.8 | 48 to 60 |
+| hevc_qsv quality 24 medium | 15.7, 88.2 | 8.6, 97.9 | 47 to 64 |
+| hevc_qsv quality 28 medium | 9.7, 81.3 | 5.7, 96.1 | 40 to 61 |
+| libvpx-vp9 CRF 31, `good`, `cpu-used 2` | 23.2, 96.2 | 7.6, 98.0 | 3.4 to 3.9 |
+
+- Quick Sync H.264 at quality 21 matches libx264 CRF 18 on the easy source (98.0 against 98.3, smaller) and is 2 points lower on the hard one at the same size. It is 5 to 8 times faster. Quality 18 is no better than 21.
+- libx265 CRF 22 scores 1.6 to 4 points below libx264 CRF 18. Lower CRF values were not tried.
+- VP9 at `cpu-used 2` runs at under 4 frames per second at 1080p: about 4 hours for 30 minutes of video.
+
+**Resolution for a target size** (two-pass libx264 medium, 1080p source, 6 s; VMAF after scaling back to 1080p; bits per pixel per frame in brackets; best of each row in bold):
+
+| Bitrate | Source | 1080p | 720p | 540p | 360p |
+| --- | --- | --- | --- | --- | --- |
+| 1,244 kbit/s | Hard | 17.5 (0.020) | **63.5** (0.045) | 61.2 (0.080) | 53.7 (0.18) |
+| | Easy | 81.7 | **83.0** | 80.8 | 72.0 |
+| 2,177 kbit/s | Hard | 65.6 (0.035) | **69.6** (0.079) | 66.3 (0.14) | 58.2 (0.32) |
+| | Easy | **90.3** | 85.6 | 82.6 | 73.4 |
+| 3,110 kbit/s | Hard | 71.6 (0.050) | **73.0** (0.11) | 69.0 (0.20) | 60.1 (0.45) |
+| | Easy | **92.7** | 86.5 | 83.5 | 73.8 |
+| 4,977 kbit/s | Hard | **79.0** (0.080) | 77.3 (0.18) | 71.9 (0.32) | 61.4 (0.72) |
+| | Easy | **95.0** | 87.9 | 84.2 | 74.1 |
+
+- The lower resolution wins below about 0.065 bits per pixel on the hard source and below about 0.025 on the easy one.
+- Rule of spec 18.5 (highest resolution that keeps at least the threshold), summed loss against the best choice over these 8 rows: threshold 0.05 loses 10.6 VMAF points, 0.04 loses 6.1, 0.035 and 0.03 lose 5.4. Suggested threshold for H.264: **0.035**. H.265 and VP9 were not measured.
+
+**4K speed** (hard source, 3840 x 2160, 6 s; 30-minute figure worked out from the speed):
+
+| Encoder | Frames per second | 30 minutes of 4K at 30 fps |
+| --- | --- | --- |
+| libx264 two-pass medium, 20 Mbit/s | 3.7 | about 4 hours |
+| libx264 CRF 18 medium | 2.1 | about 7 hours |
+| libx265 two-pass medium, 20 Mbit/s | 1.6 | about 9.5 hours |
+| h264_qsv quality 21 medium | 14.9 | about 1 hour |
+| hevc_qsv quality 24 medium | 15.2 | about 1 hour |
+
+The grainy fractal is close to the worst case, so real footage should be faster, but that is unverified. Faster x264 presets were not measured.
+
+---
+
+## S9 Preview jumps over removed sections
+
+For spec 18.4, run on 2026-12-15 in Edge and Chrome against a build of the app. **Harness:** `spikes/s9-preview.spec.ts` (`npx playwright test --config spikes/s9-preview.config.ts`, after `npm run build`).
+
+**Method.** Two generated 90 s 720p videos in the viewer: an H.264 MP4 that plays as it is, and an MPEG-2 file that is converted while it plays (12.3). Playback starts 3 s before a removed section, and the page jumps to its end once it notices the section. Two ways to notice it: `requestVideoFrameCallback` (every frame) and `timeupdate` (about 4 times a second). Measured: frames shown from the removed section, and the time from the jump to the first frame after it.
+
+| Video | Removed | Noticed by | Frames shown from it | Picture still after the jump |
+| --- | --- | --- | --- | --- |
+| Original | 12 to 14 s | Each frame | 1 | 18 ms |
+| | | `timeupdate` | 4 | 6 to 8 ms |
+| | 30 to 70 s | Each frame | 1 | 34 ms |
+| | | `timeupdate` | 5 | 13 to 18 ms |
+| Converted | 12 to 14 s (segments already made) | Each frame | 2 | 51 to 53 ms |
+| | | `timeupdate` | 5 to 6 | 39 to 41 ms |
+| | 30 to 70 s (conversion starts again) | Each frame | 2 | 651 to 734 ms |
+| | | `timeupdate` | 5 to 6 | 726 to 829 ms |
+
+Edge and Chrome gave the same results within the ranges shown.
+
+- `requestVideoFrameCallback` shows 1 or 2 frames of the removed part, `timeupdate` 4 to 6 (about 0.15 s). The one frame left is the frame that triggers the jump. Jumping when the next frame would be inside the section should remove it; not tried.
+- A jump in a converted video that starts the conversion again stops the picture for about 0.7 to 0.8 s. A jump to segments already made costs about 50 ms.
+
+**Not tested:** real footage, 4K converted video, a busy PC, short sections in a row.
