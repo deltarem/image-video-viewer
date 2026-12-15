@@ -3,6 +3,7 @@
 // pointer and keyboard, typed times, cut mode, compress figures and warnings, the export dialog.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaCarouselDialog } from "@/features/viewer/MediaCarouselDialog";
 import { formatEditTime, parseEditTime } from "@/features/editor/timeText";
@@ -156,26 +157,29 @@ const rows = () =>
   );
 const summary = () => screen.getByText(/^Original /).textContent;
 
-/** Opens video 5, 100 seconds long, ready to play. */
-async function openVideo() {
+/** Opens video 5, 100 seconds long, ready to play. `strict`: with React's development checks. */
+async function openVideo(strict = false) {
+  const Wrap = strict ? StrictMode : ({ children }: { children: ReactNode }) => children;
   const onClose = vi.fn();
   const onRefresh = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["session"], { csrfToken: "t" });
   render(
-    <QueryClientProvider client={client}>
-      <MediaCarouselDialog
-        selection={{ rootId: "r", generation: 1, folderId: "f", recursive: true }}
-        order="natural"
-        opener={{ index: 4, item: itemAt(5) }}
-        gridTotal={TOTAL}
-        scanning={false}
-        discoveredCount={TOTAL}
-        onClose={onClose}
-        onRefresh={onRefresh}
-        onChangeRoot={() => {}}
-      />
-    </QueryClientProvider>,
+    <Wrap>
+      <QueryClientProvider client={client}>
+        <MediaCarouselDialog
+          selection={{ rootId: "r", generation: 1, folderId: "f", recursive: true }}
+          order="natural"
+          opener={{ index: 4, item: itemAt(5) }}
+          gridTotal={TOTAL}
+          scanning={false}
+          discoveredCount={TOTAL}
+          onClose={onClose}
+          onRefresh={onRefresh}
+          onChangeRoot={() => {}}
+        />
+      </QueryClientProvider>
+    </Wrap>,
   );
   await waitFor(() =>
     expect(document.querySelector("video")?.getAttribute("src")).toBe("/api/media/m_5/content"),
@@ -192,8 +196,8 @@ async function openVideo() {
   return { video, onClose, onRefresh };
 }
 
-async function openEditor() {
-  const opened = await openVideo();
+async function openEditor(strict = false) {
+  const opened = await openVideo(strict);
   await waitFor(() => expect(button("Edit").disabled).toBe(false));
   fireEvent.click(button("Edit"));
   expect(screen.getByText("Editing")).toBeTruthy();
@@ -284,7 +288,12 @@ describe("entering and leaving (C10)", () => {
     expect(heading()).toBe("5.mp4");
     expect(screen.queryByText("5 of 10")).toBeNull();
     expect(button("Cancel")).toBeTruthy();
-    expect(button("Export…")).toBeTruthy();
+    expect(button("Save as…")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Choose Save as… to save the result as a new video. The original stays as it is.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Cut" }));
@@ -550,7 +559,7 @@ describe("compress panel (C10)", () => {
       "This size is too small for a video of this length. The smallest useful size is about 7 MB.",
     );
     // The time is for the export dialog.
-    expect(screen.queryByText(/This export will take/)).toBeNull();
+    expect(screen.queryByText(/Saving will take/)).toBeNull();
     fireEvent.change(field("Target size"), { target: { value: "lots" } });
     expect(screen.getByRole("alert").textContent).toBe("Enter a size in MB, for example 25.");
     // Without a target the figures are those asked for first, without warnings.
@@ -571,11 +580,12 @@ describe("compress panel (C10)", () => {
 });
 
 describe("export dialog (C10)", () => {
-  const exportDialog = () => screen.getByRole("dialog", { name: /Export|Saved|failed|Stop/ });
+  const exportDialog = () =>
+    screen.getByRole("dialog", { name: /Save as|Saved|Saving|saved|Stop/ });
 
   async function openExport() {
     const opened = await openEditor();
-    fireEvent.click(button("Export…"));
+    fireEvent.click(button("Save as…"));
     await waitFor(() => expect(field("Name").value).toBe("5 (edited)"));
     return opened;
   }
@@ -601,7 +611,7 @@ describe("export dialog (C10)", () => {
     expect(bodies["POST /api/exports/destination"]).toEqual({ mediaId: "m_5" });
     // Escape closes it, and Edit mode stays.
     press("Escape", format);
-    expect(screen.queryByRole("dialog", { name: "Export video" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Save as" })).toBeNull();
     expect(screen.getByText("Editing")).toBeTruthy();
   });
 
@@ -612,8 +622,8 @@ describe("export dialog (C10)", () => {
       { state: "running", percent: 42.6, elapsedMs: 42_000, remainingMs: 70_000 },
       { state: "done", percent: 100, elapsedMs: 100_000 },
     ];
-    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Export" }));
-    await screen.findByText("Exporting 5 (edited).mp4");
+    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saving 5 (edited).mp4");
     expect(bodies["POST /api/exports"]).toMatchObject({
       format: "mp4-h264",
       cutMode: "exact",
@@ -630,6 +640,25 @@ describe("export dialog (C10)", () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
+  it("stays open under React's development checks", async () => {
+    // `next dev` mounts each component, removes it and mounts it again. Browsers report a close
+    // a moment later, when the dialog is open again; that report must not close it.
+    const close = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      setTimeout(() => this.dispatchEvent(new Event("close")));
+    };
+    try {
+      await openEditor(true);
+      fireEvent.click(button("Save as…"));
+      await waitFor(() => expect(field("Name").value).toBe("5 (edited)"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.getByRole("dialog", { name: "Save as" })).toBeTruthy();
+    } finally {
+      HTMLDialogElement.prototype.close = close;
+    }
+  });
+
   it("offers the next free name when the name is taken", async () => {
     await openExport();
     created = [
@@ -638,7 +667,7 @@ describe("export dialog (C10)", () => {
         { status: 409 },
       ),
     ];
-    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Export" }));
+    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Save" }));
     await screen.findByText("A file with this name already exists.");
     fireEvent.click(button("Use “5 (edited 2).mp4”"));
     expect(field("Name").value).toBe("5 (edited 2)");
@@ -647,8 +676,8 @@ describe("export dialog (C10)", () => {
   it("says why it failed, and can try again", async () => {
     await openExport();
     statuses = [{ state: "failed", errorCode: "not_enough_space" }];
-    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Export" }));
-    await screen.findByText("The export failed", {}, { timeout: 3000 });
+    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Save" }));
+    await screen.findByText("The video couldn't be saved", {}, { timeout: 3000 });
     expect(screen.getByText("There isn't enough free space on this drive.")).toBeTruthy();
     fireEvent.click(button("Try again"));
     await waitFor(() => expect(field("Name").value).toBe("5 (edited)"));
@@ -656,27 +685,30 @@ describe("export dialog (C10)", () => {
 
   it("asks before it stops, and closes once the worker has stopped", async () => {
     await openExport();
-    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Export" }));
-    await screen.findByText("Exporting 5 (edited).mp4");
+    fireEvent.click(within(exportDialog()).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saving 5 (edited).mp4");
     // While it runs, leaving the page asks.
     await waitFor(() => {
       const e = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(e);
       expect(e.defaultPrevented).toBe(true);
     });
-    fireEvent.click(button("Cancel export"));
+    fireEvent.click(button("Stop saving"));
     expect(screen.getByText("The unfinished file is deleted.")).toBeTruthy();
-    expect(document.activeElement).toBe(button("Keep exporting"));
-    fireEvent.click(button("Keep exporting"));
+    expect(document.activeElement).toBe(button("Keep saving"));
+    fireEvent.click(button("Keep saving"));
     // Escape asks too.
-    press("Escape", button("Cancel export"));
+    press("Escape", button("Stop saving"));
     statuses = [{ state: "cancelling" }, { state: "cancelled" }];
-    await act(async () => fireEvent.click(button("Stop export")));
+    await act(async () => fireEvent.click(button("Stop")));
     expect(requests).toContain(`DELETE /api/exports/${EXPORT_ID}`);
-    expect(screen.getByRole("img", { name: "Stopping the export" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Export/ })).toBeNull(), {
-      timeout: 3000,
-    });
+    expect(screen.getByRole("img", { name: "Stopping" })).toBeTruthy();
+    await waitFor(
+      () => expect(screen.queryByRole("dialog", { name: /Save as|Saving|Stop/ })).toBeNull(),
+      {
+        timeout: 3000,
+      },
+    );
     expect(screen.getByText("Editing")).toBeTruthy();
   });
 });

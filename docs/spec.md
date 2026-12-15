@@ -1056,7 +1056,7 @@ From [video-edit-intend.md](./video-edit-intend.md). This release has two tools:
 
 Rules that hold throughout:
 
-- The original is only ever read, as in 12.1. Edits are a list of operations in the browser until **Export**, and the export writes a new file.
+- The original is only ever read, as in 12.1. Edits are a list of operations in the browser until **Save as…**, and the export writes a new file.
 - An export never replaces a file. The app still never renames, moves or deletes anything in the user's folders.
 - One FFmpeg run makes the output (two for a target size, 18.6), straight from the original. No intermediate video files.
 - Editing needs FFmpeg and FFprobe. Without them the **Edit** button is disabled with the title "Editing needs FFmpeg".
@@ -1069,9 +1069,9 @@ Rules that hold throughout:
 
 | Area | View mode | Edit mode |
 | --- | --- | --- |
-| Top bar | Name, folder, position, **Edit**, **Close** | "Editing" and the name, **Cancel**, **Export…** |
+| Top bar | Name, folder, position, **Edit**, **Close** | "Editing" and the name, **Cancel**, **Save as…** (opens the export dialog, 18.6) |
 | Stage | Video, Previous and Next | Video only. Previous, Next and the arrow keys for slides are off |
-| Under the stage | Video controls (10.10) | Video controls, then the tool bar, the panel of the chosen tool, and the timeline (18.3) |
+| Under the stage | Video controls (10.10) | Video controls, then the tool bar with the hint "Choose Save as… to save the result as a new video. The original stays as it is.", the panel of the chosen tool, and the timeline (18.3) |
 
 - **Cancel**, Escape, **Close** and any other way out of Edit mode ask first when something has changed: a modal dialog over the viewer, "Discard your changes?", with **Discard** and **Keep editing** (focused). Without changes they leave at once. Escape first closes whatever is open inside Edit mode (a menu, the export dialog), and in a time field first takes back what was typed.
 - While there are changes or an export runs, leaving the page asks through `beforeunload`.
@@ -1144,9 +1144,9 @@ Rules that hold throughout:
 | Folder | Shown as the path inside the root (`Trips/Beach`), or as the folder name and drive (`Videos (C:)`) outside it. **Change folder** opens the folder picker (5.2) | The original's folder |
 | Name | Text, with the extension of the format shown after it and not editable | `<original name> (edited)`, or `(edited 2)` and so on if taken |
 
-- Under the fields: result length, estimated size, estimated time, and the warnings of 18.5. **[Decision]** When the time is over an hour: "This export will take about 3 hours. A smaller picture (Compress) or another format may be faster." The time comes from the speeds measured on the reference PC (spikes.md S8) and is rough.
-- **Export** checks name and folder on the server first (18.8) and shows any problem next to the field.
-- While it runs the dialog shows a progress bar with percent, "Elapsed 0:42 · About 1:10 left" (the estimate appears after 3 seconds), and **Cancel export**. Closing the dialog, Escape or **Cancel** asks "Stop the export? The unfinished file is deleted." with **Stop export** and **Keep exporting**.
+- Under the fields: result length, estimated size, estimated time, and the warnings of 18.5. **[Decision]** When the time is over an hour: "Saving will take about 3 hours. A smaller picture (Compress) or another format may be faster." The time comes from the speeds measured on the reference PC (spikes.md S8) and is rough.
+- **Save** checks name and folder on the server first (18.8) and shows any problem next to the field.
+- While it runs the dialog shows a progress bar with percent, "Elapsed 0:42 · About 1:10 left" (the estimate appears after 3 seconds), and **Stop saving**. Closing the dialog, Escape or **Stop saving** asks "Stop saving? The unfinished file is deleted." with **Stop** and **Keep saving**.
 - When done: "Saved as clip (edited).mp4 in Trips/Beach" with **Done**, which leaves Edit mode without asking. If it failed: the reason in plain words, **Try again** and **Close**.
 
 **Where it runs.** `POST /api/exports` checks the request and adds a `queued` row to `exports` (4.2). The worker takes queued exports one at a time, next to its job lanes (11.1), and runs them whatever the root, generation or viewer lease. One export at a time in the whole app: another request gets 409 `export_busy`. Progress is written to the `exports` row every 500 ms, and the dialog reads it every 500 ms through `GET /api/exports/{id}`. Each of these reads renews the export's lease. If no one asks for 30 seconds (the tab was closed), the worker stops the export as if cancelled.

@@ -337,7 +337,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 
 ```
 +--------------------------------------------------------------------------+
-| clip.mp4                                         [Cancel]  [Export...]   |  --viewer-bar
+| clip.mp4                                         [Cancel] [Save as...]   |  --viewer-bar
 | Editing                                                                  |
 +--------------------------------------------------------------------------+
 |                         [ video, fitted ]                                |  --viewer-stage
@@ -354,10 +354,10 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 +--------------------------------------------------------------------------+
 ```
 
-- **Top bar**: the name as in View mode, with "Editing" on the second line in place of the folder. No position. On the right **Cancel** (secondary) and **Export…** (primary, the one blue button). The View mode **Edit** button is a secondary button with the Edit icon, left of Close, in the same place for every video so the bar does not shift.
+- **Top bar**: the name as in View mode, with "Editing" on the second line in place of the folder. No position. On the right **Cancel** (secondary) and **Save as…** (primary, the one blue button), which opens the export dialog. The View mode **Edit** button is a secondary button with the Edit icon, left of Close, in the same place for every video so the bar does not shift.
 - **Stage**: the video alone, no Previous and Next. The video controls stay under it on `--viewer-bar`, as in View mode.
 - **Edit area**: everything under the controls, on `--viewer-bar`, with 16 px side padding and 12 px between its parts. It is set apart from the stage by tone only. It takes at most half the window's height and scrolls beyond that, so the video stays in view at 200 % zoom.
-- **Tool bar**: one tab per registered tool, icon and label, 32 px high, `--radius-md`. The selected tab has a `--viewer-control` background and `--viewer-text`; the others `--viewer-text-2`. No underline, no blue. `role="tablist"`.
+- **Tool bar**: one tab per registered tool, icon and label, 32 px high, `--radius-md`. On the right of the same row, in body small and `--viewer-text-2`, the hint how to save. The selected tab has a `--viewer-control` background and `--viewer-text`; the others `--viewer-text-2`. No underline, no blue. `role="tablist"`.
 - **Tool panel**: two columns, the list or field on the left, the settings on the right (340 px). Below 760 px of width the settings go under the list. About 150 px high, the section list scrolls inside it.
   - Section rows: 32 px, number in `--viewer-text-2`, start and end as 100 px inputs, length in `--viewer-text-2`, **Restore** as a text button. The selected section's row has a `--viewer-control` background. Headings above the columns in caption.
   - Inputs in the viewer: `--viewer-stage` fill, a 1 px `--control-border` outline on all sides, `--radius-md`, tabular numbers. A unit or extension (`MB`, `.mp4`) follows in `--viewer-text-2`.
@@ -371,9 +371,9 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
   - Where a copied part will start (Keep original quality): a 2 px `--viewer-text-2` line at that keyframe.
   - The time under the pointer as in the seek bar preview (8.4). Under the strip, in body small and `--viewer-text-2`: "Original 3:45 · Result 2:10" on the left, the playhead time on the right.
 - **Dialogs** (export, discard): native modal `<dialog>` over a `rgba(0, 0, 0, 0.55)` scrim. `--viewer-bar` with a full 1 px `--viewer-control-hover` outline, `--radius-lg`, `--shadow-popover`, 20 px padding, 16 px between parts. Title in subtitle. Buttons on the right, the primary last.
-  - Export: Format, Folder (Folder icon, the label, **Change folder**), Name with the extension after it. Then "Result 2:10 · About 25 MB · About 3 minutes" in body small and any warnings. **Cancel** and **Export**. Problems with the name or folder show under that field in body small with the error icon.
-  - Running: the title "Exporting clip (edited).mp4", an 8 px progress bar (`--viewer-control-hover` track, `--viewer-text` fill, not blue), "Elapsed 0:42 · About 1:10 left" and the percent, **Cancel export**.
-  - Done: CheckmarkCircle and "Saved as clip (edited).mp4 in Trips/Beach", **Done**. Failed: "The export failed", the reason as an error banner, **Close** and **Try again**.
+  - Save as: Format, Folder (Folder icon, the label, **Change folder**), Name with the extension after it. Then "Result 2:10 · About 25 MB · About 3 minutes" in body small and any warnings. **Cancel** and **Save**. Problems with the name or folder show under that field in body small with the error icon.
+  - Running: the title "Saving clip (edited).mp4", an 8 px progress bar (`--viewer-control-hover` track, `--viewer-text` fill, not blue), "Elapsed 0:42 · About 1:10 left" and the percent, **Cancel export**.
+  - Done: CheckmarkCircle and "Saved as clip (edited).mp4 in Trips/Beach", **Done**. Failed: "The video couldn't be saved", the reason as an error banner, **Close** and **Try again**.
   - Discard: "Discard your changes?", **Discard** (secondary) and **Keep editing** (primary, focused). 400 px wide.
 
 ---
@@ -427,19 +427,20 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 | Refresh restore | "Looking for Trips/Beach…" then, if gone, "The folder Trips/Beach no longer exists." |
 | Worker stopped | "Indexing service stopped. Restart the app." |
 | Edit unavailable | Title of the disabled **Edit**: "Editing needs FFmpeg", or the reason the video can't play (10.8) |
-| Edit top bar | "Editing" |
+| Edit top bar | "Editing", **Cancel** and **Save as…** |
+| Save hint | "Choose Save as… to save the result as a new video. The original stays as it is." |
 | Cut summary | "Original 3:45 · Result 2:10" |
 | No sections | "Nothing removed yet." |
 | Section times | "Enter a time like 1:05.5.", "Enter a time between 0:00.0 and 3:45.0.", "The end must be after the start.", "At least one second of the video must remain.", "At most 100 sections can be removed." |
 | Copy not possible | "Only for removing the start or the end. Removing a part in the middle needs Exact.", "Not possible with a target size.", "Not possible for this type of file." |
 | Target size help | "1 MB is 1,000,000 bytes. Leave empty for no target.", and for other text "Enter a size in MB, for example 25." |
-| Export dialog | "Export video". A name that is taken: "A file with this name already exists." with **Use “clip (edited 2).mp4”** |
+| Save dialog | "Save as", **Cancel** and **Save**. A name that is taken: "A file with this name already exists." with **Use “clip (edited 2).mp4”** |
 | Export estimate | "Result 2:10 · About 25 MB · About 3 minutes" |
-| Long export | "This export will take about 3 hours. A smaller picture (Compress) or another format may be faster." |
-| Exporting | "Exporting clip (edited).mp4", "Elapsed 0:42 · About 1:10 left" |
-| Stop export | "Stop the export?", "The unfinished file is deleted." with **Stop export** and **Keep exporting** (focused) |
+| Long export | "Saving will take about 3 hours. A smaller picture (Compress) or another format may be faster." |
+| Saving | "Saving clip (edited).mp4", "Elapsed 0:42 · About 1:10 left" |
+| Stop saving | **Stop saving**, then "Stop saving?", "The unfinished file is deleted." with **Stop** and **Keep saving** (focused) |
 | Saved | "Saved as clip (edited).mp4 in Trips/Beach" |
-| Export failed | "The export failed" and the reason: "The original has changed or is no longer there.", "The video can't be saved in this folder. Choose a folder on this PC.", "There isn't enough free space on this drive.", "The video couldn't be made. Try another format.", "The app stopped during the export. Try again." |
+| Save failed | "The video couldn't be saved" and the reason: "The original has changed or is no longer there.", "The video can't be saved in this folder. Choose a folder on this PC.", "There isn't enough free space on this drive.", "The video couldn't be made. Try another format.", "The app stopped while saving. Try again." |
 | Discard | "Discard your changes?" with **Discard** and **Keep editing** |
 
 ---

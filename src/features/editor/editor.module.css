@@ -16,9 +16,24 @@
   background: var(--viewer-bar);
 }
 
+.toolRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
 .tabs {
   display: flex;
   gap: 4px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--viewer-text-2);
 }
 
 .tab {

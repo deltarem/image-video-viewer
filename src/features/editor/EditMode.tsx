@@ -83,7 +83,7 @@ export function EditActions({
     <div className={styles.actions}>
       <Button onClick={onCancel}>Cancel</Button>
       <Button ref={exportButton} variant="primary" onClick={onExport}>
-        Export…
+        Save as…
       </Button>
     </div>
   );

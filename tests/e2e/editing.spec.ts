@@ -112,15 +112,15 @@ test("E24: cut two sections, preview, export into a folder of the root, and play
   expect(await axe(page), "axe, Compress").toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("edit-compress.png") });
 
-  await button(page, "Export…").click();
-  const dialog = page.getByRole("dialog", { name: "Export video" });
+  await button(page, "Save as…").click();
+  const dialog = page.getByRole("dialog", { name: "Save as" });
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("clip (edited)");
   expect(await axe(page), "axe, export dialog").toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("edit-export.png") });
   await stub({ status: "selected", path: OUT, driveType: "Fixed" });
   await dialog.getByRole("button", { name: "Change folder" }).click();
   await expect(dialog.getByText("exports", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved as clip (edited).mp4 in exports")).toBeVisible({
     timeout: 120_000,
   });
@@ -154,17 +154,17 @@ test("E24: an export can be stopped, and leaves nothing behind", async ({ page }
   await chooseRoot(page, ROOT);
   await openClip(page);
   await button(page, "Edit").click();
-  await button(page, "Export…").click();
-  const dialog = page.getByRole("dialog", { name: "Export video" });
+  await button(page, "Save as…").click();
+  const dialog = page.getByRole("dialog", { name: "Save as" });
   // VP9 is the slowest, so the export is still running when it is stopped.
   await dialog.getByRole("combobox", { name: "Format" }).selectOption("webm-vp9");
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("clip (edited)");
-  await dialog.getByRole("button", { name: "Export", exact: true }).click();
-  await expect(page.getByText("Exporting clip (edited).webm")).toBeVisible();
-  await button(page, "Cancel export").click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saving clip (edited).webm")).toBeVisible();
+  await button(page, "Stop saving").click();
   await expect(page.getByText("The unfinished file is deleted.")).toBeVisible();
-  await button(page, "Stop export").click();
-  await expect(page.getByRole("dialog", { name: /Export|Stop/ })).toHaveCount(0, {
+  await button(page, "Stop").click();
+  await expect(page.getByRole("dialog", { name: /Save as|Saving|Stop/ })).toHaveCount(0, {
     timeout: 30_000,
   });
   await expect(viewer(page).getByText("Editing")).toBeVisible();
@@ -198,17 +198,17 @@ test("E24: Edit mode fits at 200% zoom", async ({ browser }, testInfo) => {
         .map((el) => el.textContent || el.getAttribute("aria-label")),
     );
   expect(await outside()).toEqual([]);
-  await expect(button(page, "Export…")).toBeInViewport();
+  await expect(button(page, "Save as…")).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("edit-200.png") });
   await page.getByRole("tab", { name: "Compress" }).click();
   expect(await outside()).toEqual([]);
-  await button(page, "Export…").click();
-  await expect(page.getByRole("dialog", { name: "Export video" })).toBeVisible();
+  await button(page, "Save as…").click();
+  await expect(page.getByRole("dialog", { name: "Save as" })).toBeVisible();
   expect(await outside()).toEqual([]);
   // The dialog is taller than the window: it scrolls to its buttons.
   const exportButton = page
-    .getByRole("dialog", { name: "Export video" })
-    .getByRole("button", { name: "Export", exact: true });
+    .getByRole("dialog", { name: "Save as" })
+    .getByRole("button", { name: "Save", exact: true });
   await exportButton.scrollIntoViewIfNeeded();
   await expect(exportButton).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("edit-200-export.png") });

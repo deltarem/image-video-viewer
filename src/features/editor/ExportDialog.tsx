@@ -109,29 +109,29 @@ export function ExportDialog({
           />
         ) : step.kind === "running" && step.asking ? (
           <>
-            <h3 id={titleId}>Stop the export?</h3>
+            <h3 id={titleId}>Stop saving?</h3>
             <p>The unfinished file is deleted.</p>
             <div className={styles.foot}>
-              <Button onClick={() => void stop()}>Stop export</Button>
+              <Button onClick={() => void stop()}>Stop</Button>
               <Button
                 variant="primary"
                 data-autofocus
                 onClick={() => setStep({ ...step, asking: false })}
               >
-                Keep exporting
+                Keep saving
               </Button>
             </div>
           </>
         ) : step.kind === "running" ? (
           <>
-            <h3 id={titleId}>Exporting {status.data?.fileName ?? step.fileName}</h3>
+            <h3 id={titleId}>Saving {status.data?.fileName ?? step.fileName}</h3>
             <Progress status={status.data} />
             <div className={styles.foot}>
               {step.stopping ? (
-                <Spinner label="Stopping the export" />
+                <Spinner label="Stopping" />
               ) : (
                 <Button data-autofocus onClick={() => setStep({ ...step, asking: true })}>
-                  Cancel export
+                  Stop saving
                 </Button>
               )}
             </div>
@@ -152,7 +152,7 @@ export function ExportDialog({
           </>
         ) : (
           <>
-            <h3 id={titleId}>The export failed</h3>
+            <h3 id={titleId}>{"The video couldn't be saved"}</h3>
             <ErrorBanner>{FAILURE_TEXT[step.code]}</ErrorBanner>
             <div className={styles.foot}>
               <Button onClick={onClose}>Close</Button>
@@ -174,7 +174,7 @@ function Progress({ status }: { status: ExportStatus | undefined }) {
       <div
         className={styles.progress}
         role="progressbar"
-        aria-label="Export progress"
+        aria-label="Saving progress"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -280,7 +280,7 @@ function ExportForm({
   const resultMs = totalMs(resultRanges(project, state.durationMs));
   return (
     <>
-      <h3 id={titleId}>Export video</h3>
+      <h3 id={titleId}>Save as</h3>
       <div className={styles.field}>
         <label htmlFor={ids.format}>Format</label>
         <select
@@ -362,7 +362,7 @@ function ExportForm({
           disabled={busy || folder === null || name.trim() === "" || tooSmall}
           onClick={() => void submit()}
         >
-          Export
+          Save
         </Button>
       </div>
     </>

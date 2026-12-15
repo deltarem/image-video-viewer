@@ -4,6 +4,7 @@
 import { useId, useRef, type KeyboardEvent, type Ref } from "react";
 import styles from "./editor.module.css";
 import { TOOLS, type ToolProps } from "./tools";
+import { SAVE_HINT } from "./wording";
 
 export function ToolBar({ firstTab, ...props }: ToolProps & { firstTab?: Ref<HTMLButtonElement> }) {
   const { state, dispatch } = props;
@@ -25,31 +26,34 @@ export function ToolBar({ firstTab, ...props }: ToolProps & { firstTab?: Ref<HTM
   };
   return (
     <>
-      <div
-        ref={list}
-        role="tablist"
-        aria-label="Tools"
-        className={styles.tabs}
-        onKeyDown={onKeyDown}
-      >
-        {TOOLS.map((t, i) => (
-          <button
-            key={t.id}
-            ref={i === 0 ? firstTab : undefined}
-            type="button"
-            role="tab"
-            id={`${id}-${t.id}`}
-            data-tool={t.id}
-            aria-selected={t === tool}
-            aria-controls={`${id}-panel`}
-            tabIndex={t === tool ? 0 : -1}
-            className={styles.tab}
-            onClick={() => dispatch({ type: "tool", tool: t.id })}
-          >
-            <span aria-hidden="true">{t.icon}</span>
-            {t.label}
-          </button>
-        ))}
+      <div className={styles.toolRow}>
+        <div
+          ref={list}
+          role="tablist"
+          aria-label="Tools"
+          className={styles.tabs}
+          onKeyDown={onKeyDown}
+        >
+          {TOOLS.map((t, i) => (
+            <button
+              key={t.id}
+              ref={i === 0 ? firstTab : undefined}
+              type="button"
+              role="tab"
+              id={`${id}-${t.id}`}
+              data-tool={t.id}
+              aria-selected={t === tool}
+              aria-controls={`${id}-panel`}
+              tabIndex={t === tool ? 0 : -1}
+              className={styles.tab}
+              onClick={() => dispatch({ type: "tool", tool: t.id })}
+            >
+              <span aria-hidden="true">{t.icon}</span>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className={styles.hint}>{SAVE_HINT}</p>
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tool.id}`}>
         <tool.Panel {...props} />

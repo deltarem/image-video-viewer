@@ -53,9 +53,12 @@ export function Modal({
         onCancel();
       }}
       onClose={(e) => {
-        // Browsers may close a dialog without a cancelable event, after Escape twice.
-        if (e.target !== e.currentTarget || !open.current) return;
-        ref.current!.showModal();
+        // Browsers may close a dialog without a cancelable event, after Escape twice. A close
+        // this component made itself is reported later, and the dialog may be open again by
+        // then: `next dev` removes and adds every component once. That one is not the browser's.
+        const dialog = ref.current!;
+        if (e.target !== e.currentTarget || !open.current || dialog.open) return;
+        dialog.showModal();
         onCancel();
       }}
     >

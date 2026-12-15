@@ -6,6 +6,9 @@ import { formatEditTime } from "./timeText";
 
 export const NEEDS_TOOLS = "Editing needs FFmpeg";
 
+export const SAVE_HINT =
+  "Choose Save as… to save the result as a new video. The original stays as it is.";
+
 export const COPY_ONLY_TRIMS =
   "Only for removing the start or the end. Removing a part in the middle needs Exact.";
 export const COPY_NOT_WITH_TARGET = "Not possible with a target size.";
@@ -57,7 +60,7 @@ export function warningText(warning: EstimateWarning, estimate: EstimateResponse
       }`;
     }
     case "long_export":
-      return `This export will take ${exportTime(estimate.seconds).toLowerCase()}. A smaller picture (Compress) or another format may be faster.`;
+      return `Saving will take ${exportTime(estimate.seconds).toLowerCase()}. A smaller picture (Compress) or another format may be faster.`;
   }
 }
 
@@ -66,7 +69,7 @@ export const FAILURE_TEXT: Record<ExportFailure, string> = {
   destination_unavailable: "The video can't be saved in this folder. Choose a folder on this PC.",
   not_enough_space: "There isn't enough free space on this drive.",
   export_failed: "The video couldn't be made. Try another format.",
-  interrupted: "The app stopped during the export. Try again.",
+  interrupted: "The app stopped while saving. Try again.",
 };
 
 /** "Elapsed 0:42 · About 1:10 left" */
