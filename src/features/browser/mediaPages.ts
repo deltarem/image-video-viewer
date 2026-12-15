@@ -2,9 +2,9 @@
 
 // Pages of media for the grid (spec 9.5, 6.6). Every key names the root, generation, folder,
 // recursion and order, so a late answer can only land in the list it was asked for.
-import { useQueries, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { MediaItem, MediaOrder, MediaPageResponse } from "@/shared/api";
+import type { MediaItem, MediaOrder, MediaPageResponse, TimelineResponse } from "@/shared/api";
 import { apiGet, ClientApiError } from "./api";
 
 export const PAGE_SIZE = 100;
@@ -48,6 +48,17 @@ function pageOptions(s: MediaSelection, order: MediaOrder, page: number) {
     // Discovery order grows until the scan ends. The others are final for this generation.
     staleTime: order === "discovery" ? 0 : Infinity,
   };
+}
+
+/** Where each month begins in date order (spec 8.5), for the headings and the date rail. */
+export function timelineQuery({ rootId, generation, folderId, recursive }: MediaSelection) {
+  return queryOptions({
+    queryKey: ["timeline", rootId, generation, folderId, recursive],
+    queryFn: ({ signal }) =>
+      apiGet<TimelineResponse>(`/api/folders/${folderId}/timeline?recursive=${recursive}`, signal),
+    // Dates are final for this generation.
+    staleTime: Infinity,
+  });
 }
 
 export type MediaPages = {

@@ -37,4 +37,5 @@ export const selectFolder = (page: Page, name: string) =>
     .getByRole("button", { name: new RegExp(`^${name}`) })
     .click();
 export const grid = (page: Page) => page.getByRole("grid", { name: "Photos and videos" });
-export const cards = (page: Page) => page.getByRole("gridcell");
+/** The cards of the grid, without the month headings of date order. */
+export const cards = (page: Page) => page.locator("[role=gridcell][data-index]");

@@ -311,7 +311,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 - Banners sit directly under the toolbar and span the grid area. Full tinted background (`--banner-info`, `--banner-warning`, `--banner-danger`), `--radius-lg`, 12 px padding, an icon on the left, message text, action buttons on the right, and a Dismiss button where the state allows.
 - The skipped-items **Details** popover: `--raised` background, full `--divider` outline, shadow, max height 360 px with scroll, one row per item showing the mono relative path and the reason in `--text-2`.
 
-### 8.6 Date rail
+### 8.6 Date rail and month headings
 
 ```
    grid            |
@@ -327,6 +327,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 - The label for the current place is `--bg` text on `--text`, `--radius-sm`. It is not blue (4.5).
 - The label at the pointer is `--raised` with a full `--divider` outline.
 - Numbers are tabular. Years keep 20 px distance, dots 6 px. The focus ring goes around the whole rail.
+- Month headings in the grid, in date order only: the month in full with the year, `March 2002`, in Subtitle (16 / 22, 600) and `--text`, at the left edge of the cards. The row is 40 px high with 8 px below the text. No line, no background, not sticky.
 
 ---
 

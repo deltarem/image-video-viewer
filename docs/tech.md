@@ -72,7 +72,7 @@ All routes use the active session. Bind every folder and media ID to its active 
 | GET /api/folders/{folderId}/children | Immediate child folders with IDs, names and expansion state |
 | GET /api/folders/{folderId}/media | A page of items, nextCursor, previousCursor, firstPosition, totalFound, order and scan state |
 | GET /api/media/{id}/thumbnail | 200 WebP, 202 with Retry-After while queued, or 422 on decode failure |
-| GET /api/folders/{folderId}/timeline | Where each month begins in date order |
+| GET /api/folders/{folderId}/timeline | Where each month begins in date order, for the month headings and the date rail |
 | GET /api/media/{id}/frame | A small picture from a given second of a video, for the seek bar |
 | GET or HEAD /api/media/{id}/content | Original media or a requested byte range |
 

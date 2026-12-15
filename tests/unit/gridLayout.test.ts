@@ -1,12 +1,7 @@
 // Grid geometry, keyboard movement and page bookkeeping (spec 9.5), and card wording (brand 10).
 import { describe, expect, it } from "vitest";
-import {
-  gridLayout,
-  moveIndex,
-  PADDING,
-  pagesForRows,
-  retainPages,
-} from "@/features/browser/gridLayout";
+import { gridLayout, PADDING, retainPages } from "@/features/browser/gridLayout";
+import { GridRows, moveIndex, pagesForRows } from "@/features/browser/gridRows";
 import { formatDuration, splitName } from "@/features/browser/text";
 
 describe("gridLayout", () => {
@@ -32,7 +27,8 @@ describe("gridLayout", () => {
 
 describe("moveIndex", () => {
   // 23 items in 5 columns: rows 0 to 3 are full, row 4 holds 20, 21 and 22.
-  const move = (key: string, from: number) => moveIndex(key, from, 23, 5, 3);
+  const rows = new GridRows({ columns: 5, rowHeight: 100 }, 23);
+  const move = (key: string, from: number) => moveIndex(key, from, rows, 3);
   it.each([
     ["ArrowRight", 4, 5],
     ["ArrowRight", 22, 22],
@@ -54,16 +50,38 @@ describe("moveIndex", () => {
     expect(move(key, from)).toBe(to);
   });
   it("does nothing in an empty list", () => {
-    expect(moveIndex("End", 0, 0, 5, 3)).toBeNull();
+    expect(moveIndex("End", 0, new GridRows({ columns: 5, rowHeight: 100 }, 0), 3)).toBeNull();
+  });
+
+  it("goes over month headings to the same column", () => {
+    // 7 items in March (rows of 5 and 2), 9 in February (5 and 4), 3 in January.
+    const months = [
+      { month: "2002-03", firstPosition: 1 },
+      { month: "2002-02", firstPosition: 8 },
+      { month: "2002-01", firstPosition: 17 },
+    ];
+    const dated = new GridRows({ columns: 5, rowHeight: 100 }, 19, months);
+    const go = (key: string, from: number) => moveIndex(key, from, dated, 2);
+    expect(go("ArrowDown", 3)).toBe(6); // the short row: its last item
+    expect(go("ArrowDown", 6)).toBe(8); // over the heading
+    expect(go("ArrowUp", 8)).toBe(6);
+    expect(go("ArrowUp", 13)).toBe(8);
+    expect(go("ArrowDown", 14)).toBe(18);
+    expect(go("ArrowDown", 18)).toBe(18);
+    expect(go("PageDown", 2)).toBe(9);
+    expect(go("PageUp", 18)).toBe(9);
+    expect(go("ArrowRight", 6)).toBe(7);
+    expect(go("ArrowLeft", 7)).toBe(6);
   });
 });
 
 describe("pages", () => {
   it("finds the pages behind the visible rows", () => {
-    expect(pagesForRows(-2, 5, 6, 30_000, 100)).toEqual([0]);
-    expect(pagesForRows(14, 20, 6, 30_000, 100)).toEqual([0, 1]);
-    expect(pagesForRows(4990, 5010, 6, 30_000, 100)).toEqual([299]);
-    expect(pagesForRows(0, 5, 6, 0, 100)).toEqual([0]);
+    const rows = new GridRows({ columns: 6, rowHeight: 100 }, 30_000);
+    expect(pagesForRows(-2, 5, rows, 100)).toEqual([0]);
+    expect(pagesForRows(14, 20, rows, 100)).toEqual([0, 1]);
+    expect(pagesForRows(4990, 5010, rows, 100)).toEqual([299]);
+    expect(pagesForRows(0, 5, new GridRows({ columns: 6, rowHeight: 100 }, 0), 100)).toEqual([0]);
   });
 
   it("keeps the five most recently viewed pages", () => {

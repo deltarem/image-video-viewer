@@ -35,7 +35,7 @@ For example, suppose the root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beac
 | Trips | Off | The movie only |
 | Root | Off | The cover photo only |
 
-**Sort by date** starts off. With it on, the same selection is shown from the newest to the oldest item, in the grid and in the carousel. Years along the right edge, with a dot for each month, show where in time the grid is. Click or drag there to jump to a date. The date is the one stored in the photo or video when it was taken, and otherwise the modified date of the file. Reading the dates must not delay the scan or the first previews.
+**Sort by date** starts off. With it on, the same selection is shown from the newest to the oldest item, in the grid and in the carousel. Each month begins on a new row under its name, as in Google Photos. Years along the right edge, with a dot for each month, show where in time the grid is. Click or drag there to jump to a date. The date is the one stored in the photo or video when it was taken, and otherwise the modified date of the file. Reading the dates must not delay the scan or the first previews.
 
 Use natural filename ordering within each folder so that 2.jpg comes before 10.jpg. Group by relative folder path after scanning. Keep the visible item anchored if the grid reorders.
 

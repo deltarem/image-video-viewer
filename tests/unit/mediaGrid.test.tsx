@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// C2 and C3 (spec 15.2), and the grid's handling of folder changes (spec 6.6, 9.5, 9.7).
+// C2, C3 and the month headings of C8 (spec 15.2), and the grid's handling of folder changes (spec 6.6, 9.5, 9.7).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/features/browser/App";
@@ -48,6 +48,7 @@ type Reply = Response | Promise<Response>;
 let mediaReply: (folderId: string, recursive: boolean) => Reply;
 let thumbnailReplies: (() => Reply)[];
 let thumbnailRequests: string[];
+let timelineReply: () => Reply;
 
 function mediaPage(folderId: string, recursive: boolean): MediaPageResponse {
   const { direct, all } = library[folderId]!;
@@ -108,6 +109,7 @@ beforeAll(() => {
       thumbnailRequests.push(id!);
       return (thumbnailReplies.shift() ?? picture)();
     }
+    if (sub === "timeline") return timelineReply();
     if (sub === "media") return mediaReply(id!, url.searchParams.get("recursive") === "true");
     const summary = (folderId: string) => ({
       id: folderId,
@@ -136,6 +138,15 @@ beforeEach(() => {
   mediaReply = (folderId, recursive) => Response.json(mediaPage(folderId, recursive));
   thumbnailReplies = [];
   thumbnailRequests = [];
+  timelineReply = () =>
+    Response.json({
+      rootId: "r",
+      generation: 1,
+      months: [
+        { month: "2005-02", firstPosition: 1 },
+        { month: "2004-12", firstPosition: 2 },
+      ],
+    });
 });
 afterEach(() => {
   cleanup();
@@ -167,6 +178,52 @@ describe("Include subfolders (C2)", () => {
     selectFolder("Empty");
     expect(await screen.findByText("No media found")).toBeTruthy();
     expect(within(main).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("month headings (C8)", () => {
+  /** Each row as text: the month, or the names of its cards. */
+  const rows = () =>
+    screen.queryAllByRole("row").map((row) =>
+      within(row)
+        .getAllByRole("gridcell")
+        .map((c) => c.getAttribute("aria-label") ?? c.textContent)
+        .join(" | "),
+    );
+
+  it("start each month on a row of its own in date order", async () => {
+    render(<App />);
+    await waitFor(() => expect(rows()).toEqual(["cover.jpg | beach.jpg, in Trips/Beach"]));
+    fireEvent.click(screen.getByRole("switch", { name: "Sort by date" }));
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "February 2005",
+        "cover.jpg",
+        "December 2004",
+        "beach.jpg, in Trips/Beach",
+      ]),
+    );
+    const grid = screen.getByRole("grid");
+    expect(grid.getAttribute("aria-rowcount")).toBe("4");
+    expect(within(grid).getByText("February 2005").getAttribute("aria-colspan")).toBe("5");
+    // The arrow keys go from card to card, over the heading.
+    const first = screen.getByRole("gridcell", { name: "cover.jpg" });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("beach.jpg, in Trips/Beach"),
+    );
+  });
+
+  it("are left out when the months cannot be loaded", async () => {
+    timelineReply = () => Response.json({ error: { code: "internal" } }, { status: 500 });
+    render(<App />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: "Sort by date" }));
+    await waitFor(() =>
+      expect(screen.getByRole("main").querySelector("[data-order=date]")).toBeTruthy(),
+    );
+    await waitFor(() => expect(rows()).toEqual(["cover.jpg | beach.jpg, in Trips/Beach"]));
   });
 });
 

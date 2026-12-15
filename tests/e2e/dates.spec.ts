@@ -1,4 +1,4 @@
-// E22: sorting by date and the date rail (spec 9.9).
+// E22: sorting by date, the month headings and the date rail (spec 9.5, 9.9).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { cards, chooseRoot, fixtures, grid, selectFolder } from "./app";
@@ -12,6 +12,11 @@ const rail = (page: Page) => page.getByRole("slider", { name: "Go to date" });
 const sortByDate = (page: Page) => page.getByRole("switch", { name: "Sort by date" });
 const viewer = (page: Page) => page.getByRole("dialog");
 const [FIRST, LAST] = [DATED_YEARS[0]!, DATED_YEARS.at(-1)!];
+const heading = (page: Page, month: string) =>
+  grid(page).getByRole("gridcell", { name: month, exact: true });
+/** Distance of a month heading from the top of the scroll area. */
+const fromTop = async (page: Page, month: string) =>
+  (await heading(page, month).boundingBox())!.y - (await scrollArea(page).boundingBox())!.y;
 
 /** Name of the first card that is completely on screen. */
 const topCard = (page: Page) =>
@@ -37,6 +42,15 @@ test("E22: newest first, and the rail goes to any year", async ({ page }, testIn
   // The file names run the other way: "photo 1" is the oldest.
   await expect(cards(page).first()).toHaveAttribute("aria-label", new RegExp(`^${LAST}-12 `));
   await expect(rail(page)).toHaveAttribute("aria-valuetext", `December ${LAST}`);
+  // Each month begins on a row of its own, under its heading.
+  expect(await fromTop(page, `December ${LAST}`)).toBeLessThan(
+    (await cards(page).first().boundingBox())!.y - (await scrollArea(page).boundingBox())!.y,
+  );
+  const june = (await heading(page, `June ${LAST}`).boundingBox())!;
+  const lastOfDecember = (await page
+    .getByRole("gridcell", { name: new RegExp(`^${LAST}-12 photo 1\\.jpg,`) })
+    .boundingBox())!;
+  expect(june.y).toBeGreaterThan(lastOfDecember.y + lastOfDecember.height);
   await page.screenshot({ path: testInfo.outputPath("rail-top.png") });
 
   // Click a year.
@@ -45,6 +59,10 @@ test("E22: newest first, and the rail goes to any year", async ({ page }, testIn
   await expect(rail(page)).toHaveAttribute("aria-valuetext", `December ${middle}`);
   const row = page.getByRole("gridcell", { name: new RegExp(`^${middle}-12 `) });
   await expect(row.first()).toBeInViewport();
+  // The heading of the month is at the top.
+  expect(await fromTop(page, `December ${middle}`)).toBeGreaterThanOrEqual(0);
+  expect(await fromTop(page, `December ${middle}`)).toBeLessThan(40);
+  await page.screenshot({ path: testInfo.outputPath("rail-year.png") });
 
   // Drag to the end, and to the top again.
   const box = (await rail(page).boundingBox())!;

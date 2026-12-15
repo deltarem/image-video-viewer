@@ -68,3 +68,23 @@
   line-height: 22px;
   font-weight: 600;
 }
+
+/* A month heading in date order (spec 9.5, brand 8.6): Subtitle, 40 px with the gap below. */
+.monthRow {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 40px;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 8px;
+}
+
+.month {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}

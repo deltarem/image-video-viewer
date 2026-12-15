@@ -1,4 +1,4 @@
-// Grid geometry and keyboard movement (spec 9.5), kept free of React so it can be tested directly.
+// Grid geometry (spec 9.5), kept free of React so it can be tested directly.
 
 export const GAP = 8;
 export const PADDING = 12;
@@ -19,64 +19,6 @@ export function gridLayout(width: number, recursive: boolean): GridLayout {
     cardSize,
     rowHeight: cardSize + NAME_LINE + (recursive ? FOLDER_LINE : 0) + GAP,
   };
-}
-
-/** Index after a key press, or null when the key does not move the focus. */
-export function moveIndex(
-  key: string,
-  index: number,
-  total: number,
-  columns: number,
-  rowsPerPage: number,
-): number | null {
-  if (total === 0) return null;
-  const last = total - 1;
-  const down = (rows: number) => {
-    const target = index + rows * columns;
-    if (target <= last) return target;
-    // Below the last full row: the last item, unless the focus is already in the last row.
-    return Math.floor(index / columns) === Math.floor(last / columns) ? index : last;
-  };
-  const up = (rows: number) => {
-    const target = index - rows * columns;
-    return target >= 0 ? target : index % columns;
-  };
-  switch (key) {
-    case "ArrowRight":
-      return Math.min(index + 1, last);
-    case "ArrowLeft":
-      return Math.max(index - 1, 0);
-    case "ArrowDown":
-      return down(1);
-    case "ArrowUp":
-      return up(1);
-    case "PageDown":
-      return down(Math.max(1, rowsPerPage));
-    case "PageUp":
-      return up(Math.max(1, rowsPerPage));
-    case "Home":
-      return 0;
-    case "End":
-      return last;
-    default:
-      return null;
-  }
-}
-
-/** Pages (by index) that hold the rows from `firstRow` to `lastRow`. */
-export function pagesForRows(
-  firstRow: number,
-  lastRow: number,
-  columns: number,
-  total: number,
-  pageSize: number,
-): number[] {
-  if (total === 0) return [0];
-  const first = Math.min(Math.max(0, firstRow) * columns, total - 1);
-  const last = Math.min((lastRow + 1) * columns - 1, total - 1);
-  const pages: number[] = [];
-  for (let p = Math.floor(first / pageSize); p <= Math.floor(last / pageSize); p++) pages.push(p);
-  return pages;
 }
 
 /**

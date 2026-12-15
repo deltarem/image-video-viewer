@@ -1,8 +1,8 @@
 // Geometry of the date rail (spec 9.9), kept free of React so it can be tested directly.
-import type { TimelineResponse } from "@/shared/api";
-import { PADDING, type GridLayout } from "./gridLayout";
+import { PADDING } from "./gridLayout";
+import type { GridRows, Month } from "./gridRows";
 
-export type Month = TimelineResponse["months"][number];
+export type { Month } from "./gridRows";
 
 /** Space above and below the track, so that the first and last labels are not cut off. */
 export const TRACK_INSET = 16;
@@ -10,47 +10,27 @@ export const TRACK_INSET = 16;
 const YEAR_SPACE = 20;
 const DOT_SPACE = 6;
 
-/** Scroll position that puts the first item of a month in the top row. */
-export function monthTop(month: Month, layout: GridLayout, maxScroll: number): number {
-  const row = Math.floor((month.firstPosition - 1) / layout.columns);
-  return Math.min(maxScroll, row * layout.rowHeight);
+/** Scroll position that puts a month's heading at the top. */
+export function monthTop(month: number, rows: GridRows, maxScroll: number): number {
+  return Math.max(0, Math.min(maxScroll, rows.monthTop(month) - PADDING));
 }
 
 /**
- * The month shown for a scroll position: that of the last item in the top row, because a month
- * often begins in the middle of one. At the very end it is the last month, which can never reach
- * the top.
+ * The month shown for a scroll position: that of the first row wholly in view. At the very end it
+ * is the last month, whose heading may never reach the top.
  */
-export function monthAt(
-  scrollTop: number,
-  months: readonly Month[],
-  layout: GridLayout,
-  maxScroll: number,
-): number {
-  if (maxScroll > 0 && scrollTop >= maxScroll - 1) return months.length - 1;
-  // A pixel of tolerance: browsers round scroll positions.
-  const row = Math.max(0, Math.ceil((scrollTop - PADDING - 1) / layout.rowHeight));
-  const position = (row + 1) * layout.columns;
-  let low = 0;
-  for (let high = months.length - 1; low < high;) {
-    const middle = Math.ceil((low + high) / 2);
-    if (months[middle]!.firstPosition <= position) low = middle;
-    else high = middle - 1;
-  }
-  return low;
+export function monthAt(scrollTop: number, rows: GridRows, maxScroll: number): number {
+  if (maxScroll > 0 && scrollTop >= maxScroll - 1) return rows.months!.length - 1;
+  return rows.monthOfRow(rows.firstVisibleRow(scrollTop));
 }
 
 export type Mark = { month: number; y: number; year: string | null };
 
 /** A label for each year and a dot for each other month, as far as there is room. */
-export function railMarks(
-  months: readonly Month[],
-  layout: GridLayout,
-  maxScroll: number,
-  trackHeight: number,
-): Mark[] {
-  if (maxScroll <= 0) return [];
-  const at = months.map((m) => (monthTop(m, layout, maxScroll) / maxScroll) * trackHeight);
+export function railMarks(rows: GridRows, maxScroll: number, trackHeight: number): Mark[] {
+  const months = rows.months;
+  if (maxScroll <= 0 || !months) return [];
+  const at = months.map((_, i) => (monthTop(i, rows, maxScroll) / maxScroll) * trackHeight);
   const years: Mark[] = [];
   months.forEach(({ month }, i) => {
     const year = month.slice(0, -3);

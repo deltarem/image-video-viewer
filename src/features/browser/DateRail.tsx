@@ -2,7 +2,6 @@
 
 // The years along the right edge in date order (spec 9.9). It takes the place of the scrollbar:
 // click or drag to go to a date, or use the arrow keys.
-import { useQuery } from "@tanstack/react-query";
 import {
   useEffect,
   useLayoutEffect,
@@ -12,35 +11,21 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
-import type { TimelineResponse } from "@/shared/api";
-import { apiGet } from "./api";
 import { monthAt, monthName, monthTop, moveMonth, railMarks, TRACK_INSET } from "./railLayout";
 import styles from "./DateRail.module.css";
-import type { GridLayout } from "./gridLayout";
-import type { MediaSelection } from "./mediaPages";
+import type { GridRows } from "./gridRows";
 
 export function DateRail({
-  selection: { rootId, generation, folderId, recursive },
-  layout,
-  contentHeight,
+  rows,
   scrollRef,
   onJump,
 }: {
-  selection: MediaSelection;
-  layout: GridLayout;
-  /** Height of everything in the scroll area. */
-  contentHeight: number;
+  /** The grid's rows, with the months. */
+  rows: GridRows;
   scrollRef: RefObject<HTMLDivElement | null>;
   /** Called with the index of the item that is now at the top. */
   onJump: (index: number) => void;
 }) {
-  const { data } = useQuery({
-    queryKey: ["timeline", rootId, generation, folderId, recursive],
-    queryFn: ({ signal }) =>
-      apiGet<TimelineResponse>(`/api/folders/${folderId}/timeline?recursive=${recursive}`, signal),
-    // Dates are final for this generation.
-    staleTime: Infinity,
-  });
   const railRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
@@ -64,26 +49,25 @@ export function DateRail({
     return () => el.removeEventListener("scroll", update);
   }, [scrollRef]);
 
-  const months = data?.months ?? [];
+  const months = rows.months ?? [];
   // The rail is as high as the scroll area beside it.
-  const maxScroll = contentHeight - height;
+  const maxScroll = rows.height - height;
   const trackHeight = Math.max(1, height - 2 * TRACK_INSET);
   // Nothing to go to when everything is on screen.
   if (!months.length || maxScroll <= 0 || height === 0)
     return <div ref={railRef} className={styles.rail} />;
 
-  const current = monthAt(scrollTop, months, layout, maxScroll);
+  const current = monthAt(scrollTop, rows, maxScroll);
   const scrollFor = (y: number) => (y / trackHeight) * maxScroll;
 
   const scrollTo = (top: number) => {
     const el = scrollRef.current!;
     el.scrollTop = top;
-    onJump(Math.max(0, Math.ceil(top / layout.rowHeight)) * layout.columns);
+    onJump(rows.firstItemFrom(rows.firstVisibleRow(top)));
   };
   const goToMonth = (index: number) => {
-    const month = months[index]!;
-    scrollRef.current!.scrollTop = monthTop(month, layout, maxScroll);
-    onJump(month.firstPosition - 1);
+    scrollRef.current!.scrollTop = monthTop(index, rows, maxScroll);
+    onJump(months[index]!.firstPosition - 1);
   };
 
   const trackY = (e: PointerEvent<HTMLDivElement>) => {
@@ -140,7 +124,7 @@ export function DateRail({
       onKeyDown={onKeyDown}
     >
       <div className={styles.track} style={{ top: TRACK_INSET }} aria-hidden="true">
-        {railMarks(months, layout, maxScroll, trackHeight).map(({ month, y, year }) => (
+        {railMarks(rows, maxScroll, trackHeight).map(({ month, y, year }) => (
           <span
             key={month}
             className={year ? styles.year : styles.dot}
@@ -152,10 +136,7 @@ export function DateRail({
         ))}
         {preview !== null ? (
           <span className={styles.preview} style={{ top: preview }}>
-            {monthName(
-              months[monthAt(scrollFor(preview), months, layout, maxScroll)]!.month,
-              "short",
-            )}
+            {monthName(months[monthAt(scrollFor(preview), rows, maxScroll)]!.month, "short")}
           </span>
         ) : null}
         <span className={styles.current} style={{ top: marker }}>

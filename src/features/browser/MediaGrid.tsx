@@ -1,13 +1,14 @@
 "use client";
 
 import { ErrorCircle48Regular, ImageMultiple32Regular } from "../ui/icons";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import {
   useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FocusEvent,
@@ -19,11 +20,20 @@ import type { MediaItem, MediaOrder } from "@/shared/api";
 import { Button, Spinner } from "../ui/controls";
 import { MediaCarouselDialog, type Viewed } from "../viewer/MediaCarouselDialog";
 import { errorMessage, isRootChanged } from "./api";
-import { gridLayout, moveIndex, PADDING, pagesForRows, retainPages } from "./gridLayout";
+import { gridLayout, PADDING, retainPages } from "./gridLayout";
+import { GridRows, moveIndex, pagesForRows, type Month } from "./gridRows";
 import { DateRail } from "./DateRail";
+import { monthName } from "./railLayout";
 import { EmptyCard, MediaCard } from "./MediaCard";
 import styles from "./MediaGrid.module.css";
-import { loadAround, MAX_PAGES, PAGE_SIZE, useMediaPages, type MediaSelection } from "./mediaPages";
+import {
+  loadAround,
+  MAX_PAGES,
+  PAGE_SIZE,
+  timelineQuery,
+  useMediaPages,
+  type MediaSelection,
+} from "./mediaPages";
 import { cardSettled, markViewer } from "./perf";
 
 const OVERSCAN = 2;
@@ -79,8 +89,17 @@ export function MediaGrid({
 
   const layout = gridLayout(width, recursive);
   const { columns, cardSize, rowHeight } = layout;
-  const rowCount = width > 0 ? Math.ceil((total ?? 0) / columns) : 0;
-  const activeRow = Math.floor(activeIndex / columns);
+  // In date order each month has a heading (spec 9.5). The grid waits for the months, but not
+  // while they are tried again after a failure: then the headings come later, or not at all.
+  const timeline = useQuery({ ...timelineQuery(selection), enabled: order === "date" });
+  const months = order === "date" ? timeline.data?.months : undefined;
+  const monthsSettled = order !== "date" || months !== undefined || timeline.failureCount > 0;
+  const rows = useMemo(
+    () => new GridRows({ columns, rowHeight }, total ?? 0, months),
+    [columns, rowHeight, total, months],
+  );
+  const rowCount = width > 0 && monthsSettled ? rows.count : 0;
+  const activeRow = rowCount ? rows.rowOf(activeIndex) : 0;
 
   // The focused card stays in the DOM when it scrolls away, so keyboard focus is never lost and
   // the grid always has its one tab stop.
@@ -97,17 +116,17 @@ export function MediaGrid({
   const virtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (row) => rows.size(row),
     overscan: OVERSCAN,
     paddingStart: PADDING,
     paddingEnd: PADDING,
     rangeExtractor,
   });
-  const rows = virtualizer.getVirtualItems();
+  const virtualRows = virtualizer.getVirtualItems();
   const range = virtualizer.range;
 
   const pagesAround = (firstRow: number, lastRow: number) =>
-    pagesForRows(firstRow - OVERSCAN, lastRow + OVERSCAN, columns, total ?? 0, PAGE_SIZE);
+    pagesForRows(firstRow - OVERSCAN, lastRow + OVERSCAN, rows, PAGE_SIZE);
   const needed = range ? pagesAround(range.startIndex, range.endIndex) : [0];
   const kept = retainPages(pages, needed, MAX_PAGES);
   if (kept !== pages) setPages(kept);
@@ -126,26 +145,34 @@ export function MediaGrid({
   }, []);
 
   // Everything asynchronous code needs to see as it is on screen now.
-  const view = useRef({ layout, total: 0, activeIndex: 0, itemAt: list.itemAt });
+  const view = useRef({ layout, rows, total: 0, activeIndex: 0, itemAt: list.itemAt });
   const pendingScroll = useRef<number | null>(null);
   const focusPending = useRef(false);
 
   useLayoutEffect(() => {
     const el = scrollRef.current!;
-    const before = view.current.layout;
-    view.current = { layout, total: total ?? 0, activeIndex, itemAt: list.itemAt };
+    const before = view.current;
+    view.current = { layout, rows, total: total ?? 0, activeIndex, itemAt: list.itemAt };
 
     if (pendingScroll.current !== null) {
       virtualizer.measure();
       el.scrollTop = pendingScroll.current;
       pendingScroll.current = null;
-    } else if (before.rowHeight !== layout.rowHeight || before.columns !== layout.columns) {
+    } else if (
+      before.layout.rowHeight !== layout.rowHeight ||
+      before.layout.columns !== layout.columns ||
+      before.rows.months !== rows.months
+    ) {
       // A resize moves items between rows: keep the first visible one where it was.
-      const row = Math.max(0, (el.scrollTop - PADDING) / before.rowHeight);
-      const item = Math.floor(row) * before.columns;
+      const old = before.rows;
+      const row = old.rowAt(el.scrollTop);
+      const share = Math.max(0, (el.scrollTop - old.top(row)) / old.size(row));
+      let next = rows.rowOf(Math.min(old.firstItemFrom(row), Math.max(0, rows.total - 1)));
+      // A heading stays a heading.
+      if (old.row(row).kind === "month" && next > 0 && rows.row(next - 1).kind === "month") next--;
       virtualizer.measure();
-      if (el.scrollTop > PADDING)
-        el.scrollTop = PADDING + (Math.floor(item / layout.columns) + (row % 1)) * layout.rowHeight;
+      if (el.scrollTop > PADDING && rows.count)
+        el.scrollTop = rows.top(next) + share * rows.size(next);
     }
     if (focusPending.current) {
       const cell = el.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
@@ -166,20 +193,22 @@ export function MediaGrid({
 
   const rowInView = (index: number) => {
     const el = scrollRef.current!;
-    const { columns: c, rowHeight: h } = view.current.layout;
-    const top = PADDING + Math.floor(index / c) * h;
-    return top >= el.scrollTop && top + h <= el.scrollTop + el.clientHeight;
+    const { rows: r } = view.current;
+    const row = r.rowOf(index);
+    const top = r.top(row);
+    return top >= el.scrollTop && top + r.size(row) <= el.scrollTop + el.clientHeight;
   };
 
   /** The focused card if it is in view, otherwise the first fully visible one (spec 9.6). */
   const findAnchor = (): { index: number; item: MediaItem } | null => {
     const el = scrollRef.current!;
-    const { layout: l, total: n, activeIndex: active, itemAt } = view.current;
+    const { rows: r, total: n, activeIndex: active, itemAt } = view.current;
     const focused = el.contains(document.activeElement) ? itemAt(active) : undefined;
     if (focused && rowInView(active)) return { index: active, item: focused };
-    const firstRow = Math.max(0, Math.ceil((el.scrollTop - PADDING) / l.rowHeight));
-    const lastRow = Math.floor((el.scrollTop + el.clientHeight - PADDING) / l.rowHeight);
-    for (let i = firstRow * l.columns; i < Math.min((lastRow + 1) * l.columns, n); i++) {
+    if (!r.count) return null;
+    const firstItem = r.firstItemFrom(r.firstVisibleRow(el.scrollTop));
+    const lastRow = r.rowAt(el.scrollTop + el.clientHeight);
+    for (let i = firstItem; i < Math.min(r.firstItemFrom(lastRow + 1), n); i++) {
       const item = itemAt(i);
       if (item) return { index: i, item };
     }
@@ -196,15 +225,25 @@ export function MediaGrid({
     // Nobody has scrolled yet, so the newest items are what there is to see in date order.
     const fromTop = next === "date" && !returning && el.scrollTop === 0;
     let target: { index: number; pages: number[]; scrollTop: number } | null = null;
+    // The rows in the new order: in date order with a heading for each month.
+    let nextMonths: readonly Month[] | undefined;
+    if (next === "date")
+      nextMonths = await queryClient
+        .fetchQuery(timelineQuery(selection))
+        .then((t) => t.months)
+        .catch(() => undefined);
+    if (signal.aborted) return;
+    const nextRows = () => new GridRows(view.current.layout, view.current.total, nextMonths);
     // Scrolling on while the pages load makes another card the anchor, so look again.
     for (let attempt = 0; attempt < 3 && !fromTop; attempt++) {
       const anchor = returning ?? findAnchor();
       if (!anchor) break;
       const centre = returning !== null && !rowInView(returning.index);
       const scrollFor = (index: number) => {
-        const { columns: c, rowHeight: h } = view.current.layout;
-        if (centre) return PADDING + Math.floor(index / c) * h - (el.clientHeight - h) / 2;
-        return (Math.floor(index / c) - Math.floor(anchor.index / c)) * h + el.scrollTop;
+        const [from, to] = [view.current.rows, nextRows()];
+        const row = to.rowOf(index);
+        if (centre) return to.top(row) - (el.clientHeight - to.size(row)) / 2;
+        return to.top(row) - from.top(from.rowOf(anchor.index)) + el.scrollTop;
       };
       try {
         const found = await loadAround(
@@ -213,16 +252,10 @@ export function MediaGrid({
           next,
           anchor.item.id,
           (index) => {
-            const { columns: c, rowHeight: h } = view.current.layout;
-            const firstRow = Math.floor((scrollFor(index) - PADDING) / h);
-            const lastRow = firstRow + Math.ceil(el.clientHeight / h);
-            return pagesForRows(
-              firstRow - OVERSCAN,
-              lastRow + OVERSCAN,
-              c,
-              view.current.total,
-              PAGE_SIZE,
-            );
+            const to = nextRows();
+            const top = scrollFor(index);
+            const [firstRow, lastRow] = [to.rowAt(top), to.rowAt(top + el.clientHeight)];
+            return pagesForRows(firstRow - OVERSCAN, lastRow + OVERSCAN, to, PAGE_SIZE);
           },
           signal,
         );
@@ -264,7 +297,7 @@ export function MediaGrid({
     focusPending.current = true;
     if (order !== wantedOrder) returnTo.current = last;
     else if (last.item.id === opener!.item.id) scrollRef.current!.scrollTop = opener!.scrollTop;
-    else virtualizer.scrollToIndex(Math.floor(last.index / columns), { align: "auto" });
+    else virtualizer.scrollToIndex(rows.rowOf(last.index), { align: "auto" });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -275,19 +308,13 @@ export function MediaGrid({
       return;
     }
     const viewport = scrollRef.current!.clientHeight;
-    const next = moveIndex(
-      e.key,
-      activeIndex,
-      total ?? 0,
-      columns,
-      Math.floor(viewport / rowHeight),
-    );
+    const next = moveIndex(e.key, activeIndex, rows, Math.floor(viewport / rowHeight));
     if (next === null) return;
     e.preventDefault();
     if (next === activeIndex) return;
     setActiveIndex(next);
     focusPending.current = true;
-    virtualizer.scrollToIndex(Math.floor(next / columns), { align: "auto" });
+    virtualizer.scrollToIndex(rows.rowOf(next), { align: "auto" });
   };
   const indexOf = (target: EventTarget) => {
     const cell = (target as HTMLElement).closest<HTMLElement>("[data-index]");
@@ -303,14 +330,15 @@ export function MediaGrid({
   };
 
   const onSettled = useCallback((index: number, hasPicture: boolean) => {
-    const { layout: l, total: n } = view.current;
-    cardSettled(index, Math.min(l.columns, n), hasPicture);
+    const { rows: r } = view.current;
+    const firstRow = r.row(r.rowOf(0));
+    cardSettled(index, firstRow.kind === "cards" ? firstRow.count : 0, hasPicture);
   }, []);
 
   return (
     <div className={styles.area}>
       <div ref={scrollRef} className={styles.scroll} data-order={order}>
-        {total ? (
+        {total && monthsSettled ? (
           <div
             role="grid"
             aria-label="Photos and videos"
@@ -319,7 +347,7 @@ export function MediaGrid({
             className={styles.grid}
             style={
               {
-                height: PADDING * 2 + rowCount * rowHeight,
+                height: rowCount ? rows.height : 0,
                 "--card-size": `${cardSize}px`,
               } as React.CSSProperties
             }
@@ -327,47 +355,65 @@ export function MediaGrid({
             onFocus={onFocus}
             onClick={onClick}
           >
-            {rows.map(({ index: row }) => (
-              <div
-                key={row}
-                role="row"
-                aria-rowindex={row + 1}
-                className={styles.row}
-                style={{
-                  transform: `translateY(${PADDING + row * rowHeight}px)`,
-                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                }}
-              >
-                {Array.from({ length: Math.min(columns, total - row * columns) }, (_, column) => {
-                  const index = row * columns + column;
-                  const item = list.itemAt(index);
-                  return (
-                    <div
-                      key={index}
-                      role="gridcell"
-                      aria-colindex={column + 1}
-                      aria-label={item ? cardLabel(item, recursive) : "Loading"}
-                      tabIndex={index === activeIndex ? 0 : -1}
-                      data-index={index}
-                      className={styles.cell}
-                    >
-                      {item ? (
-                        <MediaCard
-                          key={item.id}
-                          item={item}
-                          index={index}
-                          showFolder={recursive}
-                          scrolling={virtualizer.isScrolling}
-                          onSettled={onSettled}
-                        />
-                      ) : (
-                        <EmptyCard showFolder={recursive} />
-                      )}
+            {virtualRows.map(({ index: row }) => {
+              const content = rows.row(row);
+              const transform = `translateY(${rows.top(row)}px)`;
+              if (content.kind === "month")
+                return (
+                  <div
+                    key={row}
+                    role="row"
+                    aria-rowindex={row + 1}
+                    className={styles.monthRow}
+                    style={{ transform }}
+                  >
+                    <div role="gridcell" aria-colspan={columns} className={styles.month}>
+                      {monthName(content.month, "long")}
                     </div>
-                  );
-                })}
-              </div>
-            ))}
+                  </div>
+                );
+              return (
+                <div
+                  key={row}
+                  role="row"
+                  aria-rowindex={row + 1}
+                  className={styles.row}
+                  style={{
+                    transform,
+                    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {Array.from({ length: content.count }, (_, column) => {
+                    const index = content.first + column;
+                    const item = list.itemAt(index);
+                    return (
+                      <div
+                        key={index}
+                        role="gridcell"
+                        aria-colindex={column + 1}
+                        aria-label={item ? cardLabel(item, recursive) : "Loading"}
+                        tabIndex={index === activeIndex ? 0 : -1}
+                        data-index={index}
+                        className={styles.cell}
+                      >
+                        {item ? (
+                          <MediaCard
+                            key={item.id}
+                            item={item}
+                            index={index}
+                            showFolder={recursive}
+                            scrolling={virtualizer.isScrolling}
+                            onSettled={onSettled}
+                          />
+                        ) : (
+                          <EmptyCard showFolder={recursive} />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
         ) : total === 0 ? (
           <EmptyState
@@ -385,9 +431,7 @@ export function MediaGrid({
       </div>
       {order === "date" ? (
         <DateRail
-          selection={selection}
-          layout={layout}
-          contentHeight={PADDING * 2 + rowCount * rowHeight}
+          rows={rows}
           scrollRef={scrollRef}
           onJump={(index) => setActiveIndex(Math.min(index, (total ?? 1) - 1))}
         />

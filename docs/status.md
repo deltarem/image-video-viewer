@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-13
+Last updated: 2026-12-15
 
 ## More video formats (branch `video-formats`)
 
@@ -48,21 +48,18 @@ Asked for after the video formats: a date rail like the one in Google Photos. Do
 | Dates | Read after the scan from EXIF or the MP4/MOV header, otherwise the modified date (spec 6.8). No new dependency |
 | Grid | **Sort by date** shows the newest first. Folder order stays the default. The viewer follows |
 | Rail | Years and month dots at the right edge: click, drag, wheel or keyboard (spec 9.9) |
+| Months | Each month begins on a new row under a heading such as "March 2002" (spec 9.5) |
 | Speed | 30,000 files: ready 165 s after the scan on a first visit, while previews are made as well (63 s without), with a counter in the toolbar; 8 s of work on a later visit. On a busy PC a first visit to a large archive can take over 10 minutes. Pages take 4 to 8 ms, the months 82 ms. The first preview comes as fast as before ([perf-results.md](./perf-results.md)) |
 
 Found on the way: reading dates waits while a video or photo is open, and took up one of the two places for scans meanwhile. With the app open in two browsers, a new scan could wait for minutes. Dates now have a queue of their own.
 
-Not done: month headings inside the grid, and dates from inside MKV, AVI and the other video formats, which use the modified date.
+Not done: dates from inside MKV, AVI and the other video formats, which use the modified date.
 
-## Test results for the three features above
+## Test results for the features above
 
-Unit: 558 passed, 3 skipped (opt-in). Lint, typecheck, format and build clean. Browser, Edge and Chrome: 129 passed, 3 failed and 2 skipped (opt-in) in the last full run. The 3 pass since, in a run of their two files (30 passed); the full suite was not repeated after that.
+Unit: 562 passed, 3 skipped (opt-in). Browser, Edge and Chrome: 132 passed, 2 skipped (opt-in), in one full run on 2026-12-15 with the month headings. Lint, typecheck, format and build clean.
 
-| Failed, in Edge only | Cause |
-| --- | --- |
-| E17, a preview took 12 s | It waited behind previews requested by the windows of earlier tests, while a build slowed the PC down. Nothing changed |
-| E8, another folder during a scan | The test removed its request handler while an answer was passing through it. Test fixed |
-| Clearing the cache during a scan | The test counted the planned 409 for the root that had just been replaced. Test fixed |
+Earlier runs had three failures in Edge, none of them in the app: two tests had timing mistakes, now fixed, and one preview waited behind previews requested by earlier tests while a build slowed the PC down.
 
 ## Current phase: 4, hardening
 

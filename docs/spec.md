@@ -584,7 +584,8 @@ Reference fixture (root contains `cover.jpg`, `Trips/001.MOV`, `Trips/Beach/001.
 - A card that appears while the list is scrolling waits 80 ms before asking for its thumbnail. A card that leaves stops its download.
 - Long names are truncated in the middle with the full name in `title`.
 - The grid uses `role="grid"` with a roving tabindex: one tab stop, arrow keys move between cards, Home/End jump to the first or last item of the selection, PageUp/PageDown move one viewport. Enter or Space opens the carousel. Click opens the carousel.
-- Logical row count comes from `totalFound`. Unloaded rows render as fixed-height spacers. Missing pages are fetched by `position` when they come into view.
+- **Month headings [Decision]:** in date order (9.9) each month begins on a row of its own under a heading such as `March 2002`, as in Google Photos. The heading is a row of the grid with one cell across all columns, and the arrow keys go over it from card to card: Down goes to the same column, or to the last card of a shorter row. The months come from the timeline (8.5). The grid waits for them, but only until the first failed attempt; after that it shows the cards without headings. The other orders have no headings, since they have no dates.
+- Logical row count comes from `totalFound`, plus one row per month heading. Unloaded rows render as fixed-height spacers. Missing pages are fetched by `position` when they come into view.
 - The client keeps at most 5 pages of 100 items per active grid query and evicts the least recently viewed. Queries for inactive folders are garbage-collected after 30 seconds.
 
 ### 9.6 Grid ordering and anchoring
@@ -630,8 +631,8 @@ The **Sort by date** switch shows the current selection from the newest to the o
 **The rail** takes the place of the grid's scrollbar:
 
 - A place on the rail stands for the same place in the list, so a month with many items takes more room. Each year has a label where it begins and each other month a dot. Where space is short, dots go first, then years.
-- A label shows the month at the top of the grid, such as `Mar 2002`. It is the month of the last item in the first visible row, and at the end of the list the oldest month. A second label follows the pointer.
-- Clicking a year goes exactly to its newest item. Clicking elsewhere goes to that place, and dragging scrolls along.
+- A label shows the month at the top of the grid, such as `Mar 2002`. It is the month of the first row that is wholly in view, and at the end of the list the oldest month. A second label follows the pointer.
+- Clicking a year, or choosing a month by keyboard, puts that month's heading at the top. Clicking elsewhere goes to that place, and dragging scrolls along.
 - Keyboard: one tab stop after the grid, `role="slider"` named "Go to date", with the month spoken in full. Up and Down move by a month, PageUp and PageDown by a year, Home and End to the ends. The grid's tab stop moves along, so Shift+Tab leads to the item at the top.
 - The rail is empty when the whole list fits on the screen.
 
@@ -948,7 +949,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | C5 | Rapid navigation ignores late responses (fake timers, out-of-order mock responses) |
 | C6 | Arrow keys ignored when focus is in the video element or image is zoomed |
 | C7 | Original or converted stream for each codec and browser; the message for each kind of failure; the stream is stopped on leaving |
-| C8 | Date rail: places and labels without overlaps, the month shown, keys, click on a year, drag |
+| C8 | Date rail: places and labels without overlaps, the month shown, keys, click on a year, drag. Month headings: rows, keys over them, no headings when the months fail |
 | C9 | Video controls: play, time, jump at the end of a drag, preview with and without FFmpeg, keys, sound |
 
 ### 15.3 Browser tests (Playwright, picker stubbed)
@@ -976,7 +977,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E19 | **Clear thumbnail cache** during a scan: no errors, cards load again | 11.2 |
 | E20 | A whole run leaves no absolute path in the log (checked after the last test) | 4.1 |
 | E21 | Every sample of [formats.md](./formats.md), one after the other with **Next**: picture, sound, a jump forwards and back; messages for the others. No FFmpeg left after closing, quick skipping, or losing the page | 10.8, 12.3 |
-| E22 | Sort by date: newest first; rail by click, drag, wheel and keyboard; viewer in date order; other folders and Refresh; axe in both themes | 9.9 |
+| E22 | Sort by date: newest first, each month under its heading; rail by click, drag, wheel and keyboard; viewer in date order; other folders and Refresh; axe in both themes | 9.9 |
 | E23 | Seek bar: the picture follows the pointer and stays on the screen at both ends; click and drag; keyboard; full screen | 10.10, 12.4 |
 
 ### 15.4 Manual and environment checks
