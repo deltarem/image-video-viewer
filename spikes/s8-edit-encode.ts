@@ -7,8 +7,10 @@
 //            a bitrate (VMAF after scaling back to 1080p). That gives the bits-per-pixel point
 //            where the next lower resolution wins (spec 18.5).
 //   speed    4K: frames per second of each way of encoding, to estimate a 30-minute export.
+//   tune     libx265 at a few CRF values and VP9 at a few speed settings, next to libx264 CRF 18,
+//            to find settings that match it in quality and run at a usable speed.
 //
-// Run: npx tsx spikes/s8-edit-encode.ts quality|ladder|speed [--seconds 10]
+// Run: npx tsx spikes/s8-edit-encode.ts quality|ladder|speed|tune [--seconds 10]
 import { execFile } from "node:child_process";
 import { mkdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
@@ -69,7 +71,7 @@ const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 type Way = { name: string; args: string[]; ext?: string };
 
 async function quality() {
-  const ways: Way[] = [
+  await compare([
     { name: "libx264 crf 18 medium", args: ["-c:v", "libx264", "-crf", "18", "-preset", "medium"] },
     ...[18, 21, 24, 27].map((q) => ({
       name: `h264_qsv q ${q} medium`,
@@ -98,7 +100,33 @@ async function quality() {
       args: ["-c:v", "libvpx-vp9", "-crf", "31", "-b:v", "0", "-deadline", "good", "-cpu-used", "2", "-row-mt", "1"],
       ext: ".webm",
     },
-  ];
+  ]);
+}
+
+const vp9 = (crf: number, speed: number): Way => ({
+  name: `libvpx-vp9 crf ${crf} good cpu-used ${speed}`,
+  // prettier-ignore
+  args: ["-c:v", "libvpx-vp9", "-crf", String(crf), "-b:v", "0", "-deadline", "good", "-cpu-used", String(speed), "-row-mt", "1"],
+  ext: ".webm",
+});
+
+async function tune() {
+  await compare([
+    { name: "libx264 crf 18 medium", args: ["-c:v", "libx264", "-crf", "18", "-preset", "medium"] },
+    ...[18, 20, 22].map((crf) => ({
+      name: `libx265 crf ${crf} medium`,
+      // prettier-ignore
+      args: ["-c:v", "libx265", "-crf", String(crf), "-preset", "medium", "-x265-params", "log-level=none"],
+    })),
+    vp9(31, 3),
+    vp9(31, 4),
+    vp9(31, 5),
+    vp9(28, 4),
+  ]);
+}
+
+/** Size, speed and VMAF of each way, on both sources at 1080p. */
+async function compare(ways: Way[]) {
   for (const [label, graph] of [
     ["hard", HARD("1920x1080")],
     ["easy", EASY("1920x1080")],
@@ -213,7 +241,9 @@ async function main() {
   if (what === "quality") await quality();
   else if (what === "ladder") await ladder();
   else if (what === "speed") await speed();
-  else console.log("Usage: npx tsx spikes/s8-edit-encode.ts quality|ladder|speed [--seconds 10]");
+  else if (what === "tune") await tune();
+  else
+    console.log("Usage: npx tsx spikes/s8-edit-encode.ts quality|ladder|speed|tune [--seconds 10]");
   await rm(DIR, { recursive: true, force: true });
 }
 

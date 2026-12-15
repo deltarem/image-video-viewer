@@ -1161,8 +1161,8 @@ Rules that hold throughout:
 | 4. Encoding: codecs, bitrates, container | Compress, export format | Presets |
 
 - **Encoded exports**: the kept ranges become `trim` and `atrim` pairs joined by the `concat` filter in one `-filter_complex`, followed by the picture filters. Both streams are cut by the same times, so they stay in sync. Measured on a 60 s sample with three kept ranges: video and sound both exactly 34.5 s.
-  - With a target size: two-pass libx264, libx265 or libvpx-vp9 at the bitrate from 18.5. Pass 1 writes no video, only its log file.
-  - Without: libx264 CRF 18 preset medium, libx265 CRF 22, libvpx-vp9 CRF 31 with `-b:v 0`. If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, with the software encoder as the fallback if it fails in the first second. Quick Sync: `h264_qsv -global_quality 21` and `hevc_qsv -global_quality 20`, preset medium. On generated video these came within 2 VMAF points of libx264 CRF 18 at 5 to 8 times the speed (spikes.md S8).
+  - With a target size: two-pass libx264, libx265 or libvpx-vp9 at the bitrate from 18.5, with the same presets as below (medium; `cpu-used 4` for VP9, not measured in two-pass). Pass 1 writes no video, only its log file.
+  - Without: libx264 CRF 18 preset medium, libx265 CRF 18 preset medium, libvpx-vp9 CRF 28 with `-b:v 0 -deadline good -cpu-used 4 -row-mt 1`. All three gave the same VMAF on generated video, within 0.2 points (spikes.md S8). If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, with the software encoder as the fallback if it fails in the first second. Quick Sync: `h264_qsv -global_quality 21` and `hevc_qsv -global_quality 20`, preset medium. On generated video they scored up to 2 (H.264) and 3.2 (H.265) VMAF points below the software settings, at 5 to 8 times the speed (spikes.md S8).
   - Sound as in 18.5 when compressing, otherwise AAC 192 kbps (Opus 160 kbps for WebM). Only the first sound track. No subtitles. Rotation is applied to the picture.
 - **Keep original quality** (one kept part, 18.4): an `ffconcat` list names the original once, with `inpoint` and `outpoint`, read with `-f concat -c copy`. One run, no parts written. Both points count in the file's own clock (MPEG-TS files start at about 1.4 s). `inpoint` is the keyframe's display time for MP4, MOV, M4V, 3GP, MKV and WebM, and 1 ms before the keyframe's decoding time for MTS and M2TS, where the concat demuxer would otherwise drop the keyframe. Measured on generated samples in all nine: 0.1 to 0.3 s, video and sound within 1 ms (spikes.md S7). Other containers are encoded.
 - `-map_metadata 0` keeps the recording date in the header, so the new file sorts next to its original in date order (6.8).
@@ -1224,7 +1224,7 @@ src/app/api/exports/       routes of 18.9
 - Exports of 4K are slow on the reference PC. Worked out from generated, grainy video: 30 minutes of 4K take about 4 hours with two-pass libx264, 9.5 hours with two-pass libx265, and 1 hour with Quick Sync (spikes.md S8). The dialog shows the estimate before starting.
 - Only the first sound track, no subtitles, and HDR becomes flat SDR when encoded, as in 12.3 (unverified).
 - **Spikes done** (spikes.md S7 to S9): copy cutting, Quick Sync settings, the resolution threshold, 4K speed, preview jumps. The user chose generated video for them, so their figures are rough estimates until checked with real footage.
-- **Still open:** libx265 CRF 22 scored 1.6 to 4 VMAF points below libx264 CRF 18, and VP9 at `cpu-used 2` ran at under 4 frames per second at 1080p. Both settings need another look before building.
+- VP9 is the slowest format to export: 5 to 10 frames per second at 1080p on generated video, against 10 to 12 for H.264.
 
 ---
 

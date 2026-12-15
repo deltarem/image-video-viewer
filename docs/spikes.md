@@ -272,3 +272,21 @@ Edge and Chrome gave the same results within the ranges shown.
 - A jump in a converted video that starts the conversion again stops the picture for about 0.7 to 0.8 s. A jump to segments already made costs about 50 ms.
 
 **Not tested:** real footage, 4K converted video, a busy PC, short sections in a row.
+
+**H.265 and VP9 settings** (`tune`, same sources and method, 1080p, 10 s; size in Mbit/s):
+
+| Encoder and setting | Hard: size, VMAF | Easy: size, VMAF | Speed (fps) |
+| --- | --- | --- | --- |
+| libx264 CRF 18 medium (reference) | 46.0, 97.3 | 13.1, 98.3 | 9.7 to 11.6 |
+| libx265 CRF 18 medium | 32.1, 97.2 | 11.1, 98.1 | 5.4 to 10.3 |
+| libx265 CRF 20 medium | 22.6, 95.5 | 9.4, 97.5 | 8.0 to 10.3 |
+| libx265 CRF 22 medium | 18.0, 93.3 | 7.9, 96.7 | 8.0 to 11.8 |
+| libvpx-vp9 CRF 31, `cpu-used 3` | 23.4, 96.1 | 7.8, 97.7 | 4.7 to 4.9 |
+| libvpx-vp9 CRF 31, `cpu-used 4` | 23.4, 96.0 | 7.9, 97.7 | 5.7 to 8.7 |
+| libvpx-vp9 CRF 31, `cpu-used 5` | 23.3, 96.2 | 8.0, 97.8 | 3.4 to 5.1 |
+| libvpx-vp9 CRF 28, `cpu-used 4` | 27.1, 97.2 | 9.2, 98.3 | 5.3 to 9.5 |
+
+- libx265 CRF 18 matches libx264 CRF 18 (within 0.2 points) at 70 to 85 % of the size.
+- libvpx-vp9 CRF 28 at `cpu-used 4` matches it too (within 0.1 points) at 59 to 71 % of the size. `cpu-used 4` is about twice as fast as 2 with the same quality.
+- `cpu-used 5` was slower than 4. Repeated twice on a 5 s easy source: `cpu-used 2` 3.6 to 3.7 fps, 4 7.6 to 7.9, 5 4.4 to 4.6, libx264 CRF 18 11.1 to 11.8. The cause was not looked into.
+- Speeds vary by about a third between runs (libx264 CRF 18 on the hard source: 7.2 in the first run, 9.7 in this one).
