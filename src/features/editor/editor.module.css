@@ -565,3 +565,75 @@ fieldset.choices {
     gap: 12px;
   }
 }
+
+/* Windows High Contrast (brand 11): backgrounds are taken away, so what is drawn with them alone
+   uses system colours, chosen items get an outline, and banners a frame on all sides. */
+@media (forced-colors: active) {
+  .tab[aria-selected="true"],
+  .row[aria-current="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .removed,
+  .creating {
+    forced-color-adjust: none;
+    background: Canvas;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  .removed[aria-current="true"],
+  .creating {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .removedLabel {
+    forced-color-adjust: none;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .pointed {
+    border: 1px solid CanvasText;
+  }
+
+  .handle,
+  .playhead,
+  .keyframe {
+    forced-color-adjust: none;
+  }
+
+  .handle::before,
+  .playhead,
+  .playhead::before {
+    background: CanvasText;
+  }
+
+  .handle::after {
+    background: Canvas;
+  }
+
+  .handle:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .keyframe {
+    background: GrayText;
+  }
+
+  .progress {
+    border: 1px solid CanvasText;
+  }
+
+  .progress > span {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .warning,
+  .error {
+    border: 1px solid CanvasText;
+  }
+}

@@ -50,3 +50,19 @@ Pictures for the seek bar (spec 12.4), one FFmpeg run each, at six places per fi
 | H.264 4K MP4, 30 minutes, 9.2 GB | 328 to 386 ms |
 | H.264 4K MTS, 20 minutes, 6.3 GB | 410 to 685 ms |
 | HEVC 4K MP4, a keyframe every 10 s | 400 to 556 ms |
+
+## 2026-12-15, P2 while a video is saved (plan T7.13)
+
+The same archive and PC. Command: `npm run perf -- <archive> --runs 0 --samples 100 --while-saving` on a production build. After the folders have been visited once, three passes time one click in each of 100 folders, each after a page reload:
+
+| P2, folder click to first full row | Samples | p50 | p95 | Max | Result |
+| --- | --- | --- | --- | --- | --- |
+| Nothing else running in the session | 100 | 122 ms | 239 ms | 257 ms | **Missed** |
+| Viewer held open, a save running | 100 | 135 ms | 253 ms | 854 ms | **Missed** |
+| Viewer held open, no save | 100 | 142 ms | 208 ms | 550 ms | **Missed** |
+
+How to read these:
+
+- The second pass saves one of the archive's 1080p clips as WebM (VP9, the slowest format) again and again, so a save runs for nearly the whole pass; 2 saves finished. The third pass keeps the viewer open without saving, which pauses background previews in the same way (spec 10.2), so the difference between those two is the save: p50 about the same, p95 45 ms more, and one folder at 854 ms.
+- P2 is missed in all three, as it was before (T5.5).
+- The requests of the save come from the script, in the page's session, and not from a second tab: headless Edge draws a tab that is not the newest about once a second. With a second tab open, even a blank one, every folder took 986 to 990 ms.

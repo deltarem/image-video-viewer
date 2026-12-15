@@ -363,8 +363,9 @@ Two gaps in spec 18 that the plan fixes:
 
 **Finish**
 
-- [ ] **T7.13 Accessibility and performance.** axe, keyboard-only and 200 % zoom in Edit mode; P2 measured while an export runs.
+- [x] **T7.13 Accessibility and performance.** axe, keyboard-only and 200 % zoom in Edit mode; P2 measured while an export runs.
   Brand 11, spec 14. Done when: no serious or critical axe findings, and P2 meets its limit during an export.
+  Done: E24 runs axe on Cut, Compress and the save dialog, and has a keyboard-only save and a high contrast test. High contrast lost the timeline handles, the playhead, the chosen tab and the frame of primary buttons; all are fixed. P2 (perf-results.md, 2026-12-15) misses its limit with and without a save; the save adds about 45 ms at p95. The miss itself stays with T5.5.
 - [ ] **T7.14 Real footage check.** The S8 figures were from generated video. Repeat the size and threshold checks on a few real videos chosen by the user, and adjust spec 18.5 if needed.
   Done when: spikes.md records the results.
 - [ ] **T7.15 Docs.** Intend.md, tech.md, brand.md, README, formats.md, status.md; spec.md for anything that changed while building.

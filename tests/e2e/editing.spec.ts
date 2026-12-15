@@ -1,5 +1,6 @@
 // E24: edit a video (spec 18): remove two sections, the preview jumps over them, export into a folder
-// of the root, the result plays and appears in the grid; cancel an export; axe and 200% zoom.
+// of the root, the result plays and appears in the grid; cancel an export; axe and 200% zoom;
+// keyboard only and high contrast (brand 11, plan T7.13).
 import AxeBuilder from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -172,6 +173,139 @@ test("E24: an export can be stopped, and leaves nothing behind", async ({ page }
     [],
   );
   expect(existsSync(path.join(ROOT, "clip (edited).webm"))).toBe(false);
+});
+
+/**
+ * Presses Tab until the element with this role and name has the focus. Every element on the way
+ * must show a focus ring (brand 11); those that do not are added to `noRing`.
+ */
+async function tabTo(
+  page: Page,
+  role: Parameters<Page["getByRole"]>[0],
+  name: string,
+  noRing: string[],
+) {
+  const target = page.getByRole(role, { name, exact: true });
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return null;
+      const style = getComputedStyle(el);
+      const ring = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+      return ring ? null : el.outerHTML.slice(0, 100);
+    });
+    if (focused) noRing.push(focused);
+    if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return;
+  }
+  throw new Error(`Tab never reached ${role} "${name}"`);
+}
+
+test("E24: a section can be removed and saved with the keyboard only", async ({ page }) => {
+  test.setTimeout(180_000);
+  const out = path.join(ROOT, "keyboard");
+  mkdirSync(out, { recursive: true });
+  await chooseRoot(page, ROOT);
+  await expect(page.getByRole("gridcell", { name: /^clip\.mp4,/ })).toBeVisible();
+  // From here on only keys: the card has the focus as after Tab into the grid.
+  await page.getByRole("gridcell", { name: /^clip\.mp4,/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(video(page)).toHaveAttribute("src", /\/content$/, { timeout: 20_000 });
+  await expect(button(page, "Edit")).toBeEnabled({ timeout: 20_000 });
+  const noRing: string[] = [];
+  await tabTo(page, "button", "Edit", noRing);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: "Cut" })).toBeFocused();
+
+  await tabTo(page, "button", "Remove a section", noRing);
+  await page.keyboard.press("Enter");
+  await tabTo(page, "textbox", "End of section 1", noRing);
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("0:15");
+  await page.keyboard.press("Enter");
+  await tabTo(page, "textbox", "Start of section 1", noRing).catch(async () => {
+    await page.getByRole("textbox", { name: "Start of section 1" }).focus();
+    noRing.push("Tab order: Start comes before End, so Tab from End wrapped");
+  });
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("0:10");
+  await page.keyboard.press("Enter");
+  await tabTo(page, "slider", "End of section 1", noRing);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(page.getByRole("slider", { name: "End of section 1" })).toHaveAttribute(
+    "aria-valuetext",
+    "0:16.0",
+  );
+  await expect(viewer(page).getByText("Original 0:30 · Result 0:24")).toBeVisible();
+
+  await tabTo(page, "tab", "Cut", noRing);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Compress" })).toBeFocused();
+  await expect(page.getByRole("row", { name: /^File size/ })).toBeVisible();
+
+  await tabTo(page, "button", "Save as…", noRing);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Save as" });
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("clip (edited)");
+  await stub({ status: "selected", path: out, driveType: "Fixed" });
+  await tabTo(page, "button", "Change folder", noRing);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("keyboard", { exact: true })).toBeVisible();
+  await tabTo(page, "button", "Save", noRing);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Saved as clip (edited).mp4 in keyboard")).toBeVisible({
+    timeout: 120_000,
+  });
+  await expect(button(page, "Done")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Edit")).toBeFocused();
+  expect(readdirSync(out)).toEqual(["clip (edited).mp4"]);
+  expect(noRing, "focused without a focus ring").toEqual([]);
+});
+
+test("E24: Edit mode in high contrast", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ forcedColors: "active" });
+  await chooseRoot(page, ROOT);
+  await openClip(page);
+  await button(page, "Edit").click();
+  await seek(page, 5);
+  await button(page, "Remove a section").click();
+  await seek(page, 20);
+  await page.screenshot({ path: testInfo.outputPath("edit-high-contrast.png") });
+  // Windows takes background colours away: what is drawn with them alone disappears.
+  const seen = await viewer(page).evaluate((root) => {
+    const shows = (el: Element | null, pseudo?: string) => {
+      if (!el) return "missing";
+      const s = getComputedStyle(el, pseudo);
+      const fill = s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.forcedColorAdjust === "none";
+      const line = (side: string) =>
+        s.getPropertyValue(`border-${side}-style`) !== "none" &&
+        parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0;
+      const outline = s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0;
+      return fill || outline || ["top", "right", "bottom", "left"].every(line) ? "seen" : "lost";
+    };
+    return {
+      handle: shows(root.querySelector("[role=slider]"), "::before"),
+      removed: shows(root.querySelector("[class*=removed]:not([class*=Label])")),
+      playhead: shows(root.querySelector("[class*=playhead]")),
+      chosenTab: shows(root.querySelector("[role=tab][aria-selected=true]")),
+      chosenRow: shows(root.querySelector("[aria-current=true][aria-label^='Section']")),
+      saveAs: shows(
+        [...root.querySelectorAll("button")].find((b) => b.textContent === "Save as…")!,
+      ),
+    };
+  });
+  expect(seen).toEqual({
+    handle: "seen",
+    removed: "seen",
+    playhead: "seen",
+    chosenTab: "seen",
+    chosenRow: "seen",
+    saveAs: "seen",
+  });
+  await seek(page, 7);
+  await page.screenshot({ path: testInfo.outputPath("edit-high-contrast-section.png") });
 });
 
 test("E24: Edit mode fits at 200% zoom", async ({ browser }, testInfo) => {

@@ -452,7 +452,7 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 - Roles: tree `role="tree"`, grid `role="grid"` with roving tabindex, switch `role="switch"`, date rail `role="slider"`, viewer is a native modal `<dialog>` with a polite live region (spec 9.3, 9.5, 10.1).
 - Information never relies on colour alone: skipped folders, online-only cards and errors all carry an icon and text.
 - Layout holds at 200% browser zoom: the grid drops to fewer columns and the toolbar wraps.
-- Windows High Contrast (`forced-colors: active`): rely on system colours, keep focus rings and selected rows visible with `outline` rather than background only. The switch uses `Highlight` and `ButtonText`, cards and banners get a thin frame on all sides.
+- Windows High Contrast (`forced-colors: active`): rely on system colours, keep focus rings and selected rows visible with `outline` rather than background only. The switch uses `Highlight` and `ButtonText`, cards and banners get a thin frame on all sides, and primary buttons a `ButtonText` border. In Edit mode the chosen tab and section row get the `Highlight` outline, timeline handles and the playhead are drawn in `CanvasText`, and removed sections are framed.
 
 ---
 

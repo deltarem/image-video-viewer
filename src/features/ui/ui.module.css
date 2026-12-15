@@ -192,6 +192,11 @@
 
 /* Windows high contrast takes backgrounds away, so the knob and the banner need system colours. */
 @media (forced-colors: active) {
+  /* Without a border it would read as plain text. */
+  .primary {
+    border: 1px solid ButtonText;
+  }
+
   .knob {
     background: ButtonText;
   }
