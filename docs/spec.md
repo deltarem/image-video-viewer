@@ -16,11 +16,12 @@ Requirement keywords: **MUST** is required for the first release, **SHOULD** is 
 - Videos the browser cannot play are converted while they are watched, if FFmpeg is installed (12.3).
 - Collections of 30,000+ items with interactive use while scanning.
 - Originals are read-only. Everything works offline.
+- Video editing: remove sections and compress to a target size, exported as a new file in a chosen format and folder (section 18). The only writes to the user's folders are these new files.
 - OneDrive (and other cloud) online-only files are listed but never downloaded (section 6.7).
 
 ### 1.2 Out of scope
 
-Editing, renaming, moving, deleting, cloud sync, remote access, saving converted videos, playing copy-protected files, filesystem watching (use **Refresh**), other operating systems (kept possible through the `FolderPicker` interface), formats beyond those listed (HEIC, RAW and so on).
+Editing photos, editing videos beyond cutting and compressing (18.10), renaming, moving, deleting, overwriting any file, cloud sync, remote access, saving the videos converted for playback (12.3), playing copy-protected files, filesystem watching (use **Refresh**), other operating systems (kept possible through the `FolderPicker` interface), formats beyond those listed (HEIC, RAW and so on).
 
 ### 1.3 Target environment
 
@@ -47,6 +48,9 @@ Editing, renaming, moving, deleting, cloud sync, remote access, saving converted
 | Position | One-based index of an item within the current selection and order. |
 | Opener | The grid card that opened the carousel. |
 | Last viewed item | The item showing in the carousel when it closes. Focus returns to its card. |
+| View mode, Edit mode | How the viewer shows a video: to watch it, or to cut and compress it (18.1). |
+| Project | The edits made to one video, as a list of operations, until it is exported (18.2). |
+| Export | Writing a new video file from the original and a project (18.6). |
 | Online-only file | A cloud placeholder (for example OneDrive "files on demand") whose contents are not on the disk. Reading it would start a download. |
 
 ---
@@ -61,7 +65,7 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
                                          SQLite catalogue (WAL)
                                               ^
                                               |  read/write
-                                         Worker process (scanner, thumbnail jobs, rank builder)
+                                         Worker process (scanner, thumbnail jobs, rank builder, video exports)
                                               |
                                          Sharp / FFmpeg / FFprobe
 ```
@@ -70,7 +74,7 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 | --- | --- |
 | Next.js app (App Router, React, TypeScript, CSS Modules) | Dashboard UI, local API, session and CSRF checks, folder picker launch, catalogue reads, byte streaming |
 | Read pool | 2 `worker_threads` inside the Next.js server holding read-only better-sqlite3 connections, so recursive and count queries never block the HTTP event loop |
-| Worker process | Directory scanning, metadata inserts, thumbnail generation, video probing, rank building, purging retired rows |
+| Worker process | Directory scanning, metadata inserts, thumbnail generation, video probing, rank building, purging retired rows, video exports (18.6) |
 | SQLite catalogue | Shared state between server and worker. WAL mode, short transactions, `busy_timeout` 2000 ms |
 | Thumbnail cache | WebP files plus a small persistent index database, outside the archive |
 | Launcher | `scripts/launcher.mjs` (Node), started by `npm start` or the thin `scripts/start.ps1` wrapper: purges the catalogue, checks tools, starts worker and server, opens the browser, stops both on Ctrl+C or a `stop` line on stdin. Node handles child processes and signals more reliably than PowerShell, and a cmdlet-free wrapper avoids pwsh's slow first cmdlet call (spike S1). |
@@ -102,6 +106,7 @@ Browser (React UI)  --HTTP 127.0.0.1-->  Next.js server (Route Handlers, Node ru
 | `src/features/browser/` | `App`, `MediaDashboard`, `Welcome` with `usePickRoot`, `FolderTree`, `Breadcrumbs`, `ScanStatus`, `MoreMenu`, `MediaGrid`, `MediaCard`; which root is open in this and other tabs (`openRoot.ts`) |
 | `src/features/ui/` | Shared controls: buttons, switch, banner, spinner (brand 9), and the icons (`icons.ts`) |
 | `src/features/viewer/` | `MediaCarouselDialog`, `useCarousel`, `ImageViewer`, `VideoSlide`, and how a video is played (`playbackPlan.ts`) |
+| `src/features/editor/`, `src/shared/editing/`, `src/server/editing/`, `src/worker/exports.ts` | Video editing (18.10) |
 | `src/server/playback/` | What is inside a video (`probe.ts`), and converting it (`conversion.ts`, `tsSegments.ts`) |
 | `src/server/tools.ts` | Finds FFmpeg and FFprobe |
 | `src/shared/mediaTypes.ts`, `src/shared/playback.ts` | The one list of formats and extensions, and which codecs the browser is asked about |
@@ -126,6 +131,7 @@ All under `%LOCALAPPDATA%\LocalMediaViewer\`:
 | `thumbs\<aa>\<bb>\<hash>.webp` | Persistent until LRU eviction or **Clear thumbnail cache** |
 | `thumbs\tmp\` | Thumbnails being written. Emptied when the worker starts. |
 | `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, durationMs, lastAccessMs) and its total size, and the dates found inside files (6.8) |
+| `exports\<id>\` | Pass logs of a running export (18.7). Deleted with the export, and emptied when the worker starts. |
 | `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. The launcher writes everything that it, the server and the worker print. Absolute paths are replaced before a line is written: `<app>`, `<data>` or `<path>`. |
 
 The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the chosen root.
@@ -208,8 +214,8 @@ Indexes: `(rootId, generation, seq)`, `(rootId, generation, folderId, seq)`, `(r
 | Column | Notes |
 | --- | --- |
 | id, rootId, generation, mediaId | `mediaId` null for scan, rank, dates and purge jobs |
-| type | `scan`, `thumbnail`, `rank`, `dates`, `purge` |
-| lane | `control` (scan, rank, purge), `dates`, `image` or `video`. Each lane has its own limit of running jobs (11.1), so thumbnails never hold up a scan. |
+| type | `scan`, `thumbnail`, `rank`, `dates`, `purge`, `export` |
+| lane | `control` (scan, rank, purge), `dates`, `image`, `video` or `export`. Each lane has its own limit of running jobs (11.1), so thumbnails never hold up a scan. |
 | priority | 0 = carousel active, 1 = carousel neighbour, 2 = visible card, 3 = speculative, 5 = dates, 9 = purge |
 | state | `queued`, `running`, `done`, `failed`, `cancelled` |
 | attempts, lastErrorCode, notBeforeMs, updatedAtMs | |
@@ -218,7 +224,11 @@ Index: `(state, lane, priority, id)`; unique `(rootId, generation, mediaId, type
 
 **skipped**: `id, rootId, generation, relativePath, entryKind (folder|file), reason`.
 
-**service_state**: key/value rows for `workerHeartbeatMs`, `pickerLock`, `ffmpegAvailable`, `ffprobeAvailable`.
+**service_state**: key/value rows for `workerHeartbeatMs`, `pickerLock`, `ffmpegAvailable`, `ffprobeAvailable`, `hardwareEncoders` (18.6).
+
+**exports** (18.6): `id, sessionId, mediaId, jobId, state (queued|running|cancelling|done|failed|cancelled), project, settings (JSON), destinationId, fileName, partPath, percent, startedAtMs, remainingMs, leaseUntilMs, errorCode`. `partPath` is the absolute path of the unfinished file and never leaves the server.
+
+**export_destinations** (18.8): `id, sessionId, path, label`.
 
 ---
 
@@ -281,6 +291,7 @@ A successful root change clears the client's tree, grid, carousel and all cached
 - Skip entries where `Dirent.isSymbolicLink()` is true (Windows junctions report as links in Node). Record them in `skipped` with reason `link`.
 - **[Decision]** At a drive root, silently ignore `$RECYCLE.BIN` and `System Volume Information`. They are not reported as skipped.
 - **[Decision, phase 3]** Silently ignore files whose name starts with `._`. macOS writes them next to each photo on drives it did not format. They hold metadata (4 KB in the archives checked) and no picture, and would show up as broken photos.
+- **[Decision]** Silently ignore files ending in `.lmv-export`: exports that are still being written (18.8).
 - Record every folder, including empty ones. Set `scanState = scanned` once its entries are read.
 - For each matching file, also call `isOnlineOnly` (6.7) and store `availability`.
 - Insert media in batches of up to 200 rows or every 100 ms, whichever comes first. Each batch is one short transaction that also updates `roots.discoveredCount` and the affected folders' `hasChildren` and `directCount`.
@@ -430,6 +441,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/media/{id}/stream/{n}.ts` *added* | Segment `n`, 4 seconds long |
 | `GET /api/media/{id}/frame?at={seconds}` *added* | A small JPEG from near that time, for the seek bar (12.4). `at` is a whole number. 422 `thumbnail_failed` or `video_tools_unavailable`; other errors as for `content` |
 | `DELETE /api/media/{id}/stream` *added* | Stops the conversion of this video. 204 |
+| `POST /api/exports/destination`, `POST /api/exports/estimate`, `POST /api/exports`, `GET` and `DELETE /api/exports/{id}` *added* | Video editing, see 18.9 |
 | `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
 | `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
 
@@ -660,7 +672,7 @@ The **Sort by date** switch shows the current selection from the newest to the o
 
 | Element | Specification |
 | --- | --- |
-| Header | Filename (heading), relative folder, position text, **Close** |
+| Header | Filename (heading), relative folder, position text, **Edit** for videos (18.1), **Close** |
 | Position text | `100 of 12,450`. During scanning: `100 of 145 found so far`. |
 | Navigation | **Previous** and **Next** buttons at the sides, plus ArrowLeft and ArrowRight |
 | Image | `<img>` of `/api/media/{id}/content`, fitted inside the dialog, never upscaled past natural size at fit. Until the original has decoded (`img.decode()`), the thumbnail is shown scaled to the fitted slide size, then the original replaces it in place. This is the "upgrade in place" step from Intend.md. Zoom controls: **Zoom in**, **Zoom out**, **Reset**. Mouse wheel zooms around the pointer. Drag pans when zoomed. Keys `+`, `-`, `0`. Zoom range: fit to 8×; the percentage shown is relative to fit, so every photo starts at 100%. Zoom resets on each slide. Browser EXIF orientation (`image-orientation: from-image`) applies. |
@@ -672,6 +684,7 @@ The **Sort by date** switch shows the current selection from the newest to the o
 - Previous is disabled at position 1. Next is disabled at the last position. Both are disabled for a single item.
 - While scanning, Next at the current end is disabled and becomes enabled when a status poll shows more items in the selection. The carousel re-checks on each poll.
 - Arrow keys navigate only when the event target is not inside the video player (10.10) or a form control, the image is at fit zoom, and the event is not already handled. When the image is zoomed, arrow keys pan.
+- In Edit mode (18.1) the arrow keys never change slides, and Escape leaves Edit mode instead of closing the viewer.
 - Escape is left to the native dialog. In fullscreen the browser uses the first Escape to exit fullscreen, and the dialog stays open. If the key reaches the page while something is fullscreen, the viewer only leaves fullscreen.
 - When a focused button becomes disabled or disappears (Next at the last item, Reset at 100%), focus moves to the dialog itself. The arrow keys keep working and a repeated Enter does nothing.
 
@@ -755,7 +768,7 @@ The browser's own controls do not tell the page where the pointer is on their ti
 
 ### 11.1 Scheduling
 
-- Concurrency: 2 image jobs and 1 video job at once, next to 2 control jobs (scan, rank, purge) and 1 dates job. Dates have a lane of their own because they wait while a viewer is open, and would otherwise hold up a scan.
+- Concurrency: 2 image jobs and 1 video job at once, next to 2 control jobs (scan, rank, purge), 1 dates job and 1 export (18.6). Dates have a lane of their own because they wait while a viewer is open, and would otherwise hold up a scan.
 - **[Decision, phase 2]** The worker runs at below-normal process priority, which FFmpeg inherits. While previews are being made this brings a folder click (p95) from 337 ms to 243 ms, the same as with the worker suspended.
 - A thumbnail job interrupted by a worker crash is tried once more, then marked failed, so one bad file cannot stop the worker repeatedly.
 - Order: priority (0 to 3), then job ID.
@@ -879,6 +892,7 @@ For videos the browser cannot play (10.8). Edge and Chrome play HLS by themselve
 - `SameSite=Strict` means other sites cannot load thumbnails or content through `<img>` or `<video>`, and `Cross-Origin-Resource-Policy` blocks other ports on this PC. The Host check blocks DNS rebinding.
 - Originals and thumbnails are never placed in `public/`.
 - Logs record IDs, relative paths, error codes and timings. Never absolute paths.
+- The only files the app writes outside its data folder are exports (18.8): a new name the user confirmed, in a folder chosen through the picker and checked like a root, never replacing a file, created with `wx`. API responses name the folder only by its label.
 - The catalogue is deleted on clean exit and at the next launch after a crash. Thumbnails persist until eviction or **Clear thumbnail cache**.
 - No outbound network requests at runtime, and no reads that would make a cloud provider download a file (6.7).
 
@@ -905,6 +919,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 - Recursive and count queries run in the read pool.
 - Thumbnail requests for visible cards are raised to priority 2. Carousel requests to 0 and 1.
 - Images in cards use `decoding="async"`. Originals are never loaded into the grid.
+- Exports run in the worker at below-normal priority, one at a time, and pause background thumbnails as the viewer does (10.2). They never run in the server process.
 
 ### 14.3 Measurement
 
@@ -940,6 +955,8 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | U15 | Conversion: one FFmpeg at a time, none after leaving, given-up requests, session, CSRF and segment names; sparse keyframes and restarting clocks |
 | U16 | Dates: each source and file type, dates that cannot be right, damaged data; date order in pages and months; online-only files never opened; lost root, crash, second visit, pause for the viewer |
 | U17 | Loading of seek bar pictures: one at a time, latest place only, stand-ins, failures, release |
+| U18 | Editing on the server: project schema and validation; target-size calculation, resolution steps and warnings; FFmpeg arguments per mode and format; destination and name checks (junction, network drive, app data, reserved names); estimate figures |
+| U19 | Exports on the format samples: one cut, several cuts, cut with compression, each format; result length and sound in sync within 50 ms; size within 5 % under the target; original unchanged (hash); never overwrites; cancel and failure leave no file; leftovers removed after a crash; protected, online-only and damaged files refused; a 30-minute 4K file with progress and flat memory |
 
 ### 15.2 Component tests (React Testing Library)
 
@@ -954,6 +971,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | C7 | Original or converted stream for each codec and browser; the message for each kind of failure; the stream is stopped on leaving |
 | C8 | Date rail: places and labels without overlaps, the month shown, keys, click on a year, drag. Month headings: rows, keys over them, no headings when the months fail |
 | C9 | Video controls: play, time, jump at the end of a drag, preview with and without FFmpeg, keys, sound, speed menu and its keys, speed kept for the next video |
+| C10 | Edit mode: entering and leaving, the discard question, keys, sections by pointer and keyboard, times typed in, compress panel figures and warnings, export dialog states, progress, cancel |
 
 ### 15.3 Browser tests (Playwright, picker stubbed)
 
@@ -982,6 +1000,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E21 | Every sample of [formats.md](./formats.md), one after the other with **Next**: picture, sound, a jump forwards and back; messages for the others. No FFmpeg left after closing, quick skipping, or losing the page | 10.8, 12.3 |
 | E22 | Sort by date: newest first, each month under its heading; rail by click, drag, wheel and keyboard; viewer in date order; other folders and Refresh; axe in both themes | 9.9 |
 | E23 | Seek bar: the picture follows the pointer and stays on the screen at both ends; click and drag; keyboard; full screen. Speed: menu, Escape, the video plays twice as fast, axe with the menu open | 10.10, 12.4 |
+| E24 | Edit a video: remove two sections, preview jumps over them, export into a folder of the root, the result plays and appears in the grid after closing; cancel an export; axe and 200 % zoom in Edit mode | 18 |
 
 ### 15.4 Manual and environment checks
 
@@ -993,6 +1012,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | M4 | Missing FFmpeg: images work, videos show generic cards and play where supported. `npm run check:session -- <folder> --without-ffmpeg` |
 | M5 | Performance runs from 14.3 for both sizes, results recorded in `docs/perf-results.md` |
 | M6 | Real OneDrive folder with online-only files, network disconnected: full scan and browsing; afterwards every placeholder is still online-only in Explorer and OneDrive shows no download activity. Make one file available offline mid-session and confirm it then opens. `npm run check:archive` lists the number of online-only files and any that changed. |
+| M7 | Archive check with exports: `npm run check:archive` before and after a session with three exports lists the three new files and nothing else changed |
 
 ---
 
@@ -1005,6 +1025,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | 3. Viewer and streaming | Carousel, image zoom, thumbnail-to-original upgrade, video player, range streaming, signatures | U2, U4, U9, C4 to C6, E4 to E7, E10, E11, E13 to E15, E17 |
 | 4. Hardening | Refresh, root changes, multi-tab handling, unavailable files, junctions outside root, security headers, cache clear with size, README cache note | E8, E9, E12, E16, M2 to M4, M6 |
 | 5. Performance | Instrumentation, datasets, measurement runs, fixes | M5 meets 14.1 |
+| 6. Video editing | Spikes of 18.11; Edit mode, state and timeline; Cut; Compress with the estimate; export job, pipeline, progress, cancel and cleanup; destination picker and checks; docs | U18, U19, C10, E24, M7; all earlier tests still pass |
 
 ---
 
@@ -1020,14 +1041,196 @@ These were open after the first draft. Each is now decided and reflected in the 
 | 4 | Several tabs | Allowed, no warning. Tabs detect a root change or refresh and offer **Load it**. | A warning annoys users and does not prevent the problem. Detection uses existing polls plus a `BroadcastChannel`. | 8.2, 8.3, 9.7, 9.8, E16 |
 | 5 | Clearing thumbnails on exit | No. Cache persists, manual clear shows its size, README documents the location. | The cache has the same access permissions as the originals and is needed for target P2. A temporary-cache launcher option can be added later if wanted. | 8.2, 9.1, 11.2 |
 | 6 | "Useful previews first, upgrade in place" | Placeholder, then 360 px thumbnail, then the original in the carousel shown over the scaled thumbnail. No embedded-JPEG preview step unless P1 fails in milestone 2. | Sharp makes a 360 px thumbnail from a 12 MP JPEG in tens of milliseconds, well inside the 2 s budget. Embedded previews add a dependency, a second cache entry and often wrong rotation. | 10.3, 16 |
+| 7 | Where exports may be saved | Any folder the user picks, inside the root or not, as a new file that never replaces another | The user's choice. The grid shows files saved inside the root after a Refresh. | 1.1, 13, 18.8 |
+| 8 | Saving a cut-only video | A choice: **Exact** (encoded again, default) or **Keep original quality** (copied, cuts move to keyframes) | The user's choice. Exact matches what was chosen on the timeline; copying keeps every bit but not the exact frame. | 18.4, 18.6 |
+| 9 | Output formats | The export dialog asks: MP4 H.264, MP4 H.265, WebM VP9, or the original format when copying | The user's choice, with MP4 H.264 as the default from video-edit-intend.md. | 18.6 |
+| 10 | Hardware encoding | Two-pass software for a target size; hardware, when found, without one; software as fallback | The user's choice. Two passes hit the size (1.5 to 2.7 % under in a test); hardware is faster but misses it by more. | 18.6 |
 
 Intend.md still says Close returns to the original card. Update it to match decision 2 so the two documents agree.
 
 ---
 
-## 18. References
+## 18. Video editing **[Decision]**
+
+From [video-edit-intend.md](./video-edit-intend.md). This release has two tools: **Cut** (remove sections) and **Compress** (a target file size), and an export that writes a new file in a chosen format. Everything else in section 7 of that document is left for later, but the design below has a place for it (18.10).
+
+Rules that hold throughout:
+
+- The original is only ever read, as in 12.1. Edits are a list of operations in the browser until **Export**, and the export writes a new file.
+- An export never replaces a file. The app still never renames, moves or deletes anything in the user's folders.
+- One FFmpeg run makes the output (two for a target size, 18.6), straight from the original. No intermediate video files.
+- Editing needs FFmpeg and FFprobe. Without them the **Edit** button is disabled with the title "Editing needs FFmpeg".
+
+### 18.1 View mode and Edit mode
+
+- Videos open in View mode as in section 10. The top bar of the viewer gets an **Edit** button left of **Close**, for videos only.
+- **Edit** is disabled, with the reason as its title, for online-only, copy-protected, sound-only and damaged files (10.8), and while the video is not ready to play.
+- Edit mode keeps the viewer open and replaces its contents:
+
+| Area | View mode | Edit mode |
+| --- | --- | --- |
+| Top bar | Name, folder, position, **Edit**, **Close** | "Editing" and the name, **Cancel**, **Export…** |
+| Stage | Video, Previous and Next | Video only. Previous, Next and the arrow keys for slides are off |
+| Under the stage | Video controls (10.10) | Video controls, then the tool bar, the panel of the chosen tool, and the timeline (18.3) |
+
+- **Cancel**, Escape, **Close** and any other way out of Edit mode ask first when something has changed: a modal dialog over the viewer, "Discard your changes?", with **Discard** and **Keep editing** (focused). Without changes they leave at once. Escape first closes whatever is open inside Edit mode (a menu, the export dialog).
+- While there are changes or an export runs, leaving the page asks through `beforeunload`.
+- The grid order stays fixed while editing, as it does while the viewer is open (10.9). The carousel lease (10.2) stays on, so background thumbnails wait.
+- Leaving Edit mode returns to View mode on the same video, at the same place.
+
+### 18.2 Editing state
+
+- One state object per editing session, in a `useReducer` in the editor. Every change is an action, and the state is replaced, never changed in place. Undo and redo can later keep a list of past states without changes elsewhere.
+- What is saved and sent to the server is the **project**, plain JSON with a version, checked with zod on both sides:
+
+```json
+{
+  "version": 1,
+  "mediaId": "m_...",
+  "operations": [
+    { "type": "cut", "remove": [{ "startMs": 12000, "endMs": 31500 }] },
+    { "type": "compress", "targetBytes": 25000000 }
+  ]
+}
+```
+
+- Each operation type appears at most once, and the pipeline (18.6) decides the order, so a project means the same whatever order the user worked in.
+- Export settings (format, cut mode, folder, name) are not part of the project. They belong to one export.
+- "Has changes" means the project has operations, compared with the empty project.
+
+### 18.3 Timeline
+
+- Across the full width under the tool panel: a strip of pictures from the video, a playhead, the sections, and their handles.
+- Pictures come from the seek bar route (12.4). As many as fit at 16:9 and 48 px high, at evenly spaced times. They are asked for one at a time, those in view first, and kept until Edit mode ends. Until one arrives its place stays empty.
+- Clicking the strip moves the playhead there. Pointing at it shows the time.
+- Removed sections are shown darkened with the label "Removed", the selected section with a 2 px `--viewer-text` outline, and the rest as it is (brand 8.4).
+- Each section has a start and an end handle. A handle is a `role="slider"` named "Start of section 2" or "End of section 2", with the time as its value. Dragging moves it; Left and Right move it by a frame (1/30 s if the frame rate is unknown), with Shift by a second.
+- The times shown are those of the original video. Under the timeline: "Original 3:45 · Result 2:10".
+
+### 18.4 Cut tool
+
+- **Remove a section** adds one at the playhead, 5 seconds long or to the end, and selects it. It can also be made by dragging across the strip.
+- A list under the tool bar shows each section with its start and end as editable times (`m:ss.s` or `h:mm:ss.s`), its length, and **Restore**, which takes it out of the list.
+- Sections are kept in time order. Sections that touch or overlap become one.
+- At least one second must remain. At most 100 sections. Times outside the video are refused with the reason next to the field.
+- **Preview result** (a switch): playback jumps over removed sections. Seeking into a removed section goes to its end. With a converted video (12.3) every jump starts the conversion again at that place, so the preview can pause briefly there.
+- **Cut mode**, for exports without a target size:
+  - **Exact** (default): every cut lands on the frame chosen. The video is encoded again in high quality (18.6).
+  - **Keep original quality**: video and sound are copied without encoding. Each removed section can start and end up to one keyframe interval away from the times chosen, often 1 to 2 seconds and up to 10 seconds in some camera files. The note under the choice says so.
+
+### 18.5 Compress tool
+
+- **Target size** in MB, where 1 MB is 1,000,000 bytes, as messaging apps and upload limits count it. Empty means no target.
+- The panel shows, for the original and the result: file size, resolution, video bitrate, sound bitrate, and the estimated compression in percent. The figures come from the server (`POST /api/exports/estimate`), so the panel and the export use the same calculation. They update when the cuts or the target change.
+- Calculation for a target of `B` bytes and a result of `D` seconds (after cuts):
+  - Total bitrate `T = B × 8 × 0.97 / D`. The 3 % is for the container. Measured with two-pass libx264: 1.5 to 2.7 % under the target for 2, 4 and 8 MB.
+  - Sound: AAC stereo, 128 kbps, or 96 kbps when `T` is below 1 Mbps. Opus for WebM at the same rates.
+  - Video bitrate `V = T − sound`.
+  - Resolution: the original, unless the video bitrate gives fewer than 0.05 bits per pixel per frame (0.035 for H.265 and VP9). Then the next step down from 2160, 1440, 1080, 720, 540, 480, 360 lines (on the shorter side) that reaches it. Never larger than the original. The aspect ratio stays, with even numbers.
+  - These thresholds are starting values. They are checked against the format samples before release (U18).
+- Warnings, shown in the panel and again in the export dialog:
+  - Target at or above the expected size without compression: "This is already smaller than the target. Compressing would only lose quality." Export then ignores the target.
+  - Resolution lower than half the original, or below 0.05 bits per pixel at 360 lines: "The video will look noticeably worse at this size."
+  - Video bitrate below 150 kbps: "This size is too small for a video of this length. The smallest useful size is about 7 MB." Export is refused until the target or the cuts change.
+- A target size always means encoding, so the cut mode is Exact.
+
+### 18.6 Export
+
+**The export dialog** (a modal over Edit mode) asks for:
+
+| Field | Values | Default |
+| --- | --- | --- |
+| Format | MP4, H.264 and AAC · MP4, H.265 and AAC · WebM, VP9 and Opus · Original format without encoding (only with **Keep original quality**, 18.4) | MP4, H.264 and AAC |
+| Folder | Shown as the path inside the root (`Trips/Beach`), or as the folder name and drive (`Videos (C:)`) outside it. **Change folder** opens the folder picker (5.2) | The original's folder |
+| Name | Text, with the extension of the format shown after it and not editable | `<original name> (edited)`, or `(edited 2)` and so on if taken |
+
+- Under the fields: result length, estimated size, and the warnings of 18.5.
+- **Export** checks name and folder on the server first (18.8) and shows any problem next to the field.
+- While it runs the dialog shows a progress bar with percent, "Elapsed 0:42 · About 1:10 left" (the estimate appears after 3 seconds), and **Cancel export**. Closing the dialog, Escape or **Cancel** asks "Stop the export? The unfinished file is deleted." with **Stop export** and **Keep exporting**.
+- When done: "Saved as clip (edited).mp4 in Trips/Beach" with **Done**, which leaves Edit mode without asking. If it failed: the reason in plain words, **Try again** and **Close**.
+
+**Where it runs.** `POST /api/exports` checks the request and queues an `export` job (lane `export`, limit 1, 11.1). The worker runs it. One export at a time in the whole app: another request gets 409 `export_busy`. Progress is written to the `exports` row every 500 ms, and the dialog reads it every 500 ms through `GET /api/exports/{id}`. Each of these reads renews the export's lease. If no one asks for 30 seconds (the tab was closed), the worker stops the export as if cancelled.
+
+**The pipeline.** The worker turns project and settings into one FFmpeg command, in fixed stages. Each operation adds to one stage only (18.10):
+
+| Stage | This release | Later, for example |
+| --- | --- | --- |
+| 1. Time: which parts of the original, in what order | Cut: the kept ranges | Speed, merging |
+| 2. Picture: video filters | Scale from Compress | Crop, rotate, colour, text |
+| 3. Sound: audio filters | (none) | Volume, music |
+| 4. Encoding: codecs, bitrates, container | Compress, export format | Presets |
+
+- **Encoded exports**: the kept ranges become `trim` and `atrim` pairs joined by the `concat` filter in one `-filter_complex`, followed by the picture filters. Both streams are cut by the same times, so they stay in sync. Measured on a 60 s sample with three kept ranges: video and sound both exactly 34.5 s.
+  - With a target size: two-pass libx264, libx265 or libvpx-vp9 at the bitrate from 18.5. Pass 1 writes no video, only its log file.
+  - Without: libx264 CRF 18 preset medium, libx265 CRF 22, libvpx-vp9 CRF 31 with `-b:v 0`. If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, at a similar quality setting, with the software encoder as the fallback if it fails in the first second.
+  - Sound as in 18.5 when compressing, otherwise AAC 192 kbps (Opus 160 kbps for WebM). Only the first sound track. No subtitles. Rotation is applied to the picture.
+- **Keep original quality**: an `ffconcat` list names the original once for each kept range, with `inpoint` and `outpoint`, read with `-f concat -c copy`. One run, no parts written. Measured on the same sample: 0.3 s, video and sound within 25 ms of each other. Offered for MP4, MOV, M4V, 3GP, MKV, WebM, MTS and M2TS. Other containers are encoded.
+- `-map_metadata 0` keeps the recording date in the header, so the new file sorts next to its original in date order (6.8).
+- **Hardware encoders**: at start the worker tries a one-frame encode with `h264_qsv`, `hevc_qsv`, `h264_nvenc`, `hevc_nvenc`, `h264_amf` and `hevc_amf`, and remembers those that work. FFmpeg lists all of them whether the hardware is there or not. On the reference PC the two Quick Sync encoders work and the others fail. Hardware is never used for a target size: its single pass misses the size by more.
+- FFmpeg runs at the worker's below-normal priority (11.1), with `-progress pipe:1`. Percent is `(finished passes + out_time / D) / passes`. The remaining time is `elapsed × (1 − p) / p`.
+- Decoding stays in software. Memory stays flat: FFmpeg reads the original as a stream.
+
+### 18.7 Cancelling, failures and cleanup
+
+- **Cancel**: `DELETE /api/exports/{id}` marks the row. The worker kills FFmpeg and its children, deletes the unfinished file and the pass logs, and sets the row to `cancelled`. The dialog waits for that before it closes.
+- **Failure**: the same cleanup, the row becomes `failed` with a code. FFmpeg's own messages go to the log with paths replaced (4.1), never to the page.
+- **Crash**: at start the worker marks `running` and `queued` exports as `failed` (`interrupted`) and deletes the files they had started. Their paths are in the `exports` row, which is the only place the absolute path of an unfinished file is kept.
+- Pass logs are written under `%LOCALAPPDATA%\LocalMediaViewer\exports\<id>\` and deleted with the export. The worker empties `exports\` when it starts.
+
+### 18.8 Files and folders
+
+- **Destination check** (when chosen and again at the start of the export): the same rules as a root (5.3): it exists, is a folder, is on a supported local drive, and resolves to itself (no junction or link on the way). It must not be inside the app's data folder. The server writes and deletes a small test file to check that it can write there.
+- **Name check**: 1 to 200 characters; none of `\ / : * ? " < > |` or control characters; not ending in a dot or a space; not a reserved Windows name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`). Codes: 422 `invalid_name`, 422 `destination_unavailable`.
+- **Space**: the drive needs the estimated size plus 10 % and 100 MB free, or 422 `not_enough_space`. For Exact without a target the estimate is the original's bitrate × result length.
+- **Never overwrite**: a name that exists returns 409 `file_exists`, and the dialog offers the next free one. The export writes to `.<name>.<exportId>.lmv-export` in the destination folder, on the same drive, so the last step is a rename and not a copy. At the end it creates the final name with the `wx` flag (fails if a file appeared meanwhile), then renames the unfinished file over that empty placeholder. If `wx` fails, it takes the next free name and reports it.
+- The scanner ignores files ending in `.lmv-export` (6.1).
+- **The original** is opened read-only and checked as in 12.1 (dev, ino, size, mtime) at the start of the export. The output can never be the original: it is a new name, created with `wx`.
+- **The grid**: when the destination is inside the active root, a Refresh (6.5) starts as soon as the viewer closes, and keeps the place in the grid as usual. While the viewer is open its order stays fixed (10.9), so the new file appears after closing. Outside the root nothing is refreshed.
+- The server holds the chosen folder as an `export_destinations` row (`id`, `sessionId`, absolute path, label). Pages only see the id and the label (13).
+
+### 18.9 Routes
+
+| Method and route | Result |
+| --- | --- |
+| `POST /api/exports/destination` | Body `{ startAt?: destinationId }`. Opens the folder picker (5.2) titled "Choose where to save the video", with the new-folder button. 201 `{ destinationId, label }`, 204 on cancel, 409 `picker_busy`, 422 `destination_unavailable` |
+| `POST /api/exports/estimate` | Body `{ project, format, cutMode }`. 200 with original and result: `bytes`, `width`, `height`, `videoBitrate`, `audioBitrate`, `durationMs`, plus `compressionPercent`, `warnings` and `smallestUsefulBytes`. 422 `edit_invalid` |
+| `POST /api/exports` | Body `{ project, format, cutMode, destinationId, name }`. 202 `{ exportId, fileName }`. 409 `export_busy` or `file_exists`; 422 `edit_invalid`, `invalid_name`, `destination_unavailable`, `not_enough_space`, `target_too_small`, `not_editable`, `video_tools_unavailable`; other errors as for `content` |
+| `GET /api/exports/{id}` | `{ state, percent, elapsedMs, remainingMs, fileName, label, errorCode }`. Renews the lease (18.6) |
+| `DELETE /api/exports/{id}` | Cancels. 202, then the state becomes `cancelled` |
+
+All are session-bound and need the CSRF token for POST and DELETE (8.1). An export belongs to the session that started it.
+
+### 18.10 Modules and adding a tool
+
+```
+src/shared/editing/        project schema, operation types and the registry of operations
+src/features/editor/       EditMode, editing state (reducer), Timeline, ToolBar, ExportDialog
+src/features/editor/tools/ one folder per tool: cut/, compress/ (panel and toolbar entry)
+src/server/editing/        pipeline (stages to FFmpeg arguments), targetSize, estimate,
+                           destination and name checks, hardware encoder detection
+src/worker/exports.ts      runs an export job: FFmpeg, progress, cancel, cleanup
+src/app/api/exports/       routes of 18.9
+```
+
+- Every operation implements one interface in `src/shared/editing`: its `type`, a zod schema, `validate(info)`, and a short description for the export summary. The server side adds `contribute(stage, plan)` for the one stage it belongs to. The registry lists the operations; the pipeline, the state and the export only go through it.
+- The UI side of a tool is a panel and a toolbar entry registered in `src/features/editor/tools/`. The tool bar shows what is registered.
+- Playback in Edit mode uses the viewer's player and controls (10.8, 10.10). Timeline pictures use the seek bar route (12.4).
+- **Adding a tool** (for example rotation): add `rotate` to the registry with its schema and validation; add its stage contribution on the server (a `transpose` filter in stage 2); add its panel. The pipeline, the export, the state and the other tools do not change. A new operation type raises the project `version` only if an old project would now mean something else.
+- Not built now (video-edit-intend.md 7): crop, rotate, merge, audio work, music, speed, filters, overlays, subtitles, transitions, undo and redo, batches, saved projects and presets.
+
+### 18.11 Limits and checks before building
+
+- One export at a time. The viewer can play other videos meanwhile, but both use the CPU, so a converted video (12.3) may stall during an export.
+- Exports of 4K are slow on the reference PC: two-pass libx264 runs well below real time. The dialog shows the estimate before starting.
+- Only the first sound track, no subtitles, and HDR becomes flat SDR when encoded, as in 12.3 (unverified).
+- **To prove in a spike first** (as in plan.md's spikes): copy cutting with `ffconcat` for each container in 18.6 and the format samples, Quick Sync quality settings, the preview jumps of 18.4 with a converted video, the bits-per-pixel thresholds of 18.5, and the speed of a 30-minute 4K export. Only an MP4 with H.264 and AAC was tried so far.
+
+---
+
+## 19. References
 
 - [Intend.md](./Intend.md), product intent
+- [video-edit-intend.md](./video-edit-intend.md), requirements for video editing
 - [tech.md](./tech.md), technical design
 - [brand.md](./brand.md), visual style, wording and screen structure
 - [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers)
