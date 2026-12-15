@@ -18,7 +18,7 @@ export function GET(request: Request, ctx: Ctx): Promise<Response> {
       const probe = await videoProbe(api.db, original);
       let info: VideoInfo | null = null;
       if (probe) {
-        const { container, videoCodec, audioCodec, width, height, durationMs } = probe;
+        const { container, videoCodec, audioCodec, width, height, durationMs, frameRate } = probe;
         info = {
           container,
           videoCodec,
@@ -27,6 +27,7 @@ export function GET(request: Request, ctx: Ctx): Promise<Response> {
           height,
           durationMs,
           protected: probe.protected,
+          frameRate,
         };
       }
       return json({ info, tools: serverVideoTools() !== null } satisfies PlaybackResponse);

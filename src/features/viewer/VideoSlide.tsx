@@ -23,6 +23,20 @@ import { useKeepFocus } from "./useKeepFocus";
 import { VideoControls } from "./VideoControls";
 import styles from "./viewer.module.css";
 
+/** The state of the active video, which Edit mode needs (spec 18.1). */
+export type PlayerReport = {
+  mediaId: string;
+  video: HTMLVideoElement | null;
+  ready: boolean;
+  problem: Problem | null;
+  /** From the server's answer: FFmpeg is there. Null until it came. */
+  tools: boolean | null;
+  durationMs: number | null;
+  frameRate: number | null;
+};
+
+type Facts = Pick<PlayerReport, "tools" | "durationMs" | "frameRate">;
+
 /**
  * One video with its controls (spec 10.3, 10.7, 10.10). Only the active slide has a <video> element, so there is never
  * more than one; neighbours are hidden and hold their thumbnail only.
@@ -31,10 +45,13 @@ export function VideoSlide({
   item,
   active,
   unavailableActions,
+  onPlayer,
 }: {
   item: MediaItem;
   active: boolean;
   unavailableActions: ReactNode;
+  /** Told about every change while the slide is active. */
+  onPlayer?: (report: PlayerReport) => void;
 }) {
   const thumb = useThumbnail(item, false, active ? "active" : "neighbour");
   const [previewLoaded, setPreviewLoaded] = useState(false);
@@ -53,6 +70,10 @@ export function VideoSlide({
   useKeepFocus(player);
 
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [facts, setFacts] = useState<Facts>({ tools: null, durationMs: null, frameRate: null });
+  useEffect(() => {
+    if (active) onPlayer?.({ mediaId: item.id, video, ready, problem, ...facts });
+  }, [active, item.id, video, ready, problem, facts, onPlayer]);
   const playback = usePlayback(video);
   const usable = ready ? playback : null;
   const { fullscreen, idle, toggle, onActivity } = useFullscreen(player);
@@ -97,6 +118,7 @@ export function VideoSlide({
                 item={item}
                 poster={thumb.url ?? undefined}
                 onElement={setVideo}
+                onFacts={setFacts}
                 onReady={() => setReady(true)}
                 onProblem={setProblem}
                 onClick={() => usable && togglePlay(video!)}
@@ -128,6 +150,7 @@ function Player({
   item,
   poster,
   onElement,
+  onFacts,
   onReady,
   onProblem,
   onClick,
@@ -136,6 +159,7 @@ function Player({
   item: MediaItem;
   poster: string | undefined;
   onElement: (video: HTMLVideoElement | null) => void;
+  onFacts: (facts: Facts) => void;
   onReady: () => void;
   onProblem: (problem: Problem) => void;
   onClick: () => void;
@@ -149,6 +173,7 @@ function Player({
   const csrfToken = useQueryClient().getQueryData<SessionResponse>(["session"])?.csrfToken;
   const ready = useEffectEvent(onReady);
   const fail = useEffectEvent(onProblem);
+  const tell = useEffectEvent(onFacts);
   const leaveStream = useEffectEvent(() => {
     // Only a hint: the server also stops by itself after a while.
     if (csrfToken)
@@ -186,6 +211,11 @@ function Player({
     void planPlayback(item.id, video, abort.signal).then((found) => {
       if (abort.signal.aborted) return;
       plan = found;
+      tell({
+        tools: found.tools ?? null,
+        durationMs: found.durationMs ?? null,
+        frameRate: found.frameRate ?? null,
+      });
       playNext();
     });
     return () => {

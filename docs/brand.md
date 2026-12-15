@@ -197,6 +197,9 @@ Use **Fluent UI System Icons** (`@fluentui/react-icons`, MIT licence), Regular s
 | Close | Dismiss |
 | Previous / Next | ChevronLeft, ChevronRight |
 | Zoom | ZoomIn, ZoomOut, ArrowReset |
+| Edit, and the Cut and Compress tools | Edit, Cut, ArrowMinimize |
+| Remove a section, Restore | Add, ArrowUndo (16 px) |
+| Export folder, saved, failed | Folder, CheckmarkCircle, ErrorCircle |
 
 Icon buttons always have an `aria-label` and a tooltip with the keyboard shortcut ("Next (→)").
 
@@ -330,6 +333,49 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 - Numbers are tabular. Years keep 20 px distance, dots 6 px. The focus ring goes around the whole rail.
 - Month headings in the grid, in date order only: the month in full with the year, `March 2002`, in Subtitle (16 / 22, 600) and `--text`, at the left edge of the cards. The row is 40 px high with 8 px below the text. No line, no background, not sticky.
 
+### 8.7 Edit mode (spec 18)
+
+```
++--------------------------------------------------------------------------+
+| clip.mp4                                         [Cancel]  [Export...]   |  --viewer-bar
+| Editing                                                                  |
++--------------------------------------------------------------------------+
+|                         [ video, fitted ]                                |  --viewer-stage
++--------------------------------------------------------------------------+
+| >  0:42 / 3:45  ======o===========================   vol   1x   [ ]      |  video controls
++--------------------------------------------------------------------------+
+| [Cut] Compress                                                           |  tool bar
+| [+ Remove a section]                          (o) Preview result         |  tool panel
+|  #  Start     End      Length                 Cut mode                   |
+|  1  [0:00.0]-[0:12.0]  0:12.0  Restore        (*) Exact                  |
+|  2  [1:20.0]-[2:43.0]  1:23.0  Restore        ( ) Keep original quality  |
+| [##|pictures|######|Removed|######|pictures##########################]   |  timeline
+| Original 3:45 · Result 2:10                                       0:42   |
++--------------------------------------------------------------------------+
+```
+
+- **Top bar**: the name as in View mode, with "Editing" on the second line in place of the folder. No position. On the right **Cancel** (secondary) and **Export…** (primary, the one blue button). The View mode **Edit** button is a secondary button with the Edit icon, left of Close, in the same place for every video so the bar does not shift.
+- **Stage**: the video alone, no Previous and Next. The video controls stay under it on `--viewer-bar`, as in View mode.
+- **Edit area**: everything under the controls, on `--viewer-bar`, with 16 px side padding and 12 px between its parts. It is set apart from the stage by tone only. It takes at most half the window's height and scrolls beyond that, so the video stays in view at 200 % zoom.
+- **Tool bar**: one tab per registered tool, icon and label, 32 px high, `--radius-md`. The selected tab has a `--viewer-control` background and `--viewer-text`; the others `--viewer-text-2`. No underline, no blue. `role="tablist"`.
+- **Tool panel**: two columns, the list or field on the left, the settings on the right (340 px). Below 760 px of width the settings go under the list. About 150 px high, the section list scrolls inside it.
+  - Section rows: 32 px, number in `--viewer-text-2`, start and end as 100 px inputs, length in `--viewer-text-2`, **Restore** as a text button. The selected section's row has a `--viewer-control` background. Headings above the columns in caption.
+  - Inputs in the viewer: `--viewer-stage` fill, a 1 px `--control-border` outline on all sides, `--radius-md`, tabular numbers. A unit or extension (`MB`, `.mp4`) follows in `--viewer-text-2`.
+  - Choices (cut mode, format) are radio buttons and a native select. A choice that is not available is shown at 55 % opacity with its reason under it in body small.
+  - Warnings are banners (8.5) in the dark colours: `#3A2E12` with the warning icon in `#F0B44C`; errors `#4A1F1F` with the error icon in `#FF9B9B`. The viewer sets these itself, as it does for `--banner-info`.
+  - Compress figures: a table with the labels in `--viewer-text-2` and two columns, Original and Result, in tabular numbers. Compression as "94 % smaller".
+- **Timeline**: the picture strip 48 px high across the full width, `--radius-md`, on `--viewer-stage` until pictures arrive.
+  - Removed sections: `rgba(0, 0, 0, 0.66)` over the pictures, with "Removed" in caption on `--badge-bg` in the middle when it fits. The selected section has a 2 px `--viewer-text` outline inside its edges.
+  - Handles: 8 px wide, 4 px taller than the strip at top and bottom, `--viewer-text` with a short dark grip line, 3 px corners. The hit area is 24 px wide.
+  - Playhead: a 2 px `--viewer-text` line with a 12 px dot above the strip.
+  - Where a copied part will start (Keep original quality): a 2 px `--viewer-text-2` line at that keyframe.
+  - The time under the pointer as in the seek bar preview (8.4). Under the strip, in body small and `--viewer-text-2`: "Original 3:45 · Result 2:10" on the left, the playhead time on the right.
+- **Dialogs** (export, discard): native modal `<dialog>` over a `rgba(0, 0, 0, 0.55)` scrim. `--viewer-bar` with a full 1 px `--viewer-control-hover` outline, `--radius-lg`, `--shadow-popover`, 20 px padding, 16 px between parts. Title in subtitle. Buttons on the right, the primary last.
+  - Export: Format, Folder (Folder icon, the label, **Change folder**), Name with the extension after it. Then "Result 2:10 · About 25 MB · About 3 minutes" in body small and any warnings. **Cancel** and **Export**. Problems with the name or folder show under that field in body small with the error icon.
+  - Running: the title "Exporting clip (edited).mp4", an 8 px progress bar (`--viewer-control-hover` track, `--viewer-text` fill, not blue), "Elapsed 0:42 · About 1:10 left" and the percent, **Cancel export**.
+  - Done: CheckmarkCircle and "Saved as clip (edited).mp4 in Trips/Beach", **Done**. Failed: "The export failed", the reason as an error banner, **Close** and **Try again**.
+  - Discard: "Discard your changes?", **Discard** (secondary) and **Keep editing** (primary, focused). 400 px wide.
+
 ---
 
 ## 9. Components
@@ -380,6 +426,21 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 | Other tab | "The folder was changed in another tab." + **Load it** |
 | Refresh restore | "Looking for Trips/Beach…" then, if gone, "The folder Trips/Beach no longer exists." |
 | Worker stopped | "Indexing service stopped. Restart the app." |
+| Edit unavailable | Title of the disabled **Edit**: "Editing needs FFmpeg", or the reason the video can't play (10.8) |
+| Edit top bar | "Editing" |
+| Cut summary | "Original 3:45 · Result 2:10" |
+| No sections | "Nothing removed yet." |
+| Section times | "Enter a time like 1:05.5.", "Enter a time between 0:00.0 and 3:45.0.", "The end must be after the start.", "At least one second of the video must remain.", "At most 100 sections can be removed." |
+| Copy not possible | "Only for removing the start or the end. Removing a part in the middle needs Exact.", "Not possible with a target size.", "Not possible for this type of file." |
+| Target size help | "1 MB is 1,000,000 bytes. Leave empty for no target.", and for other text "Enter a size in MB, for example 25." |
+| Export dialog | "Export video". A name that is taken: "A file with this name already exists." with **Use “clip (edited 2).mp4”** |
+| Export estimate | "Result 2:10 · About 25 MB · About 3 minutes" |
+| Long export | "This export will take about 3 hours. A smaller picture (Compress) or another format may be faster." |
+| Exporting | "Exporting clip (edited).mp4", "Elapsed 0:42 · About 1:10 left" |
+| Stop export | "Stop the export?", "The unfinished file is deleted." with **Stop export** and **Keep exporting** (focused) |
+| Saved | "Saved as clip (edited).mp4 in Trips/Beach" |
+| Export failed | "The export failed" and the reason: "The original has changed or is no longer there.", "The video can't be saved in this folder. Choose a folder on this PC.", "There isn't enough free space on this drive.", "The video couldn't be made. Try another format.", "The app stopped during the export. Try again." |
+| Discard | "Discard your changes?" with **Discard** and **Keep editing** |
 
 ---
 

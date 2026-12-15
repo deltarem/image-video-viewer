@@ -6,7 +6,10 @@ import "@fluentui/react-icons/headless/styles.css";
 
 export { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 export { ArrowClockwise20Regular } from "@fluentui/react-icons/headless/svg/arrow-clockwise";
+export { ArrowMinimize20Regular } from "@fluentui/react-icons/headless/svg/arrow-minimize";
+export { ArrowUndo16Regular } from "@fluentui/react-icons/headless/svg/arrow-undo";
 export { Checkmark16Regular } from "@fluentui/react-icons/headless/svg/checkmark";
+export { CheckmarkCircle20Regular } from "@fluentui/react-icons/headless/svg/checkmark-circle";
 export { ChevronDown16Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 export { ChevronLeft24Regular } from "@fluentui/react-icons/headless/svg/chevron-left";
 export {
@@ -14,12 +17,15 @@ export {
   ChevronRight24Regular,
 } from "@fluentui/react-icons/headless/svg/chevron-right";
 export { Cloud20Regular, Cloud48Regular } from "@fluentui/react-icons/headless/svg/cloud";
+export { Cut20Regular } from "@fluentui/react-icons/headless/svg/cut";
 export { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+export { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
 export {
+  ErrorCircle16Regular,
   ErrorCircle20Regular,
   ErrorCircle48Regular,
 } from "@fluentui/react-icons/headless/svg/error-circle";
-export { Folder16Regular } from "@fluentui/react-icons/headless/svg/folder";
+export { Folder16Regular, Folder20Regular } from "@fluentui/react-icons/headless/svg/folder";
 export { FolderArrowRight20Regular } from "@fluentui/react-icons/headless/svg/folder-arrow-right";
 export { FolderOpen16Regular } from "@fluentui/react-icons/headless/svg/folder-open";
 export { FullScreenMaximize20Regular } from "@fluentui/react-icons/headless/svg/full-screen-maximize";

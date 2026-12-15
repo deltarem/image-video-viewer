@@ -67,6 +67,10 @@ const MESSAGES: Record<Exclude<Problem, "outdated">, { icon: ReactNode; text: st
   undecodable: { icon: <ImageOff48Regular />, text: "This image couldn't be displayed" },
 };
 
+/** What the viewer says about a problem, for the title of a disabled button. */
+export const problemText = (problem: Problem) =>
+  problem === "outdated" ? ERRORS.root_changed.message : MESSAGES[problem].text;
+
 export function ProblemMessage({ problem, actions }: { problem: Problem; actions?: ReactNode }) {
   const queryClient = useQueryClient();
   useEffect(() => {

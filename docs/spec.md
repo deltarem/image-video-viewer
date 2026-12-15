@@ -436,7 +436,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/folders/{folderId}/timeline` *added* | See 8.5 |
 | `GET /api/media/{id}/thumbnail` | Query `priority=active\|neighbour\|visible` (default `visible`). 200 `image/webp`, with `X-Duration-Ms` for a video whose duration is known; 202 with `Retry-After: 1` while queued (and raises job priority); 422 `thumbnail_failed`, `video_tools_unavailable` or `online_only`; 404 `not_found` or `file_unavailable` |
 | `GET` or `HEAD /api/media/{id}/content` | Original bytes, see 12.2. 422 `online_only` for online-only files; 415 `unsupported_media` when the signature is not in 11.5; 404 `not_found` or `file_unavailable` |
-| `GET /api/media/{id}/playback` *added* | `{ info: { container, videoCodec, audioCodec, width, height, durationMs, protected } \| null, tools }`. `info` is null if FFprobe is missing or cannot read the file. Errors as for `content` |
+| `GET /api/media/{id}/playback` *added* | `{ info: { container, videoCodec, audioCodec, width, height, durationMs, protected, frameRate } \| null, tools }`. `frameRate` (null when the file does not say) is for the handles of Edit mode (18.3). `info` is null if FFprobe is missing or cannot read the file. Errors as for `content` |
 | `GET /api/media/{id}/stream/index.m3u8` *added* | HLS playlist of the converted video (12.3). 422 `conversion_failed` for files without a picture or a known length and for protected ones; 422 `video_tools_unavailable`; other errors as for `content` |
 | `GET /api/media/{id}/stream/{n}.ts` *added* | Segment `n`, 4 seconds long |
 | `GET /api/media/{id}/frame?at={seconds}` *added* | A small JPEG from near that time, for the seek bar (12.4). `at` is a whole number. 422 `thumbnail_failed` or `video_tools_unavailable`; other errors as for `content` |
@@ -1073,7 +1073,7 @@ Rules that hold throughout:
 | Stage | Video, Previous and Next | Video only. Previous, Next and the arrow keys for slides are off |
 | Under the stage | Video controls (10.10) | Video controls, then the tool bar, the panel of the chosen tool, and the timeline (18.3) |
 
-- **Cancel**, Escape, **Close** and any other way out of Edit mode ask first when something has changed: a modal dialog over the viewer, "Discard your changes?", with **Discard** and **Keep editing** (focused). Without changes they leave at once. Escape first closes whatever is open inside Edit mode (a menu, the export dialog).
+- **Cancel**, Escape, **Close** and any other way out of Edit mode ask first when something has changed: a modal dialog over the viewer, "Discard your changes?", with **Discard** and **Keep editing** (focused). Without changes they leave at once. Escape first closes whatever is open inside Edit mode (a menu, the export dialog), and in a time field first takes back what was typed.
 - While there are changes or an export runs, leaving the page asks through `beforeunload`.
 - The grid order stays fixed while editing, as it does while the viewer is open (10.9). The carousel lease (10.2) stays on, so background thumbnails wait.
 - Leaving Edit mode returns to View mode on the same video, at the same place.
@@ -1109,9 +1109,9 @@ Rules that hold throughout:
 
 ### 18.4 Cut tool
 
-- **Remove a section** adds one at the playhead, 5 seconds long or to the end, and selects it. It can also be made by dragging across the strip.
+- **Remove a section** adds one at the playhead, 5 seconds long or to the end, and selects it. **[Decision]** Less than a second before the end it takes the last 5 seconds instead. A section can also be made by dragging across the strip.
 - A list under the tool bar shows each section with its start and end as editable times (`m:ss.s` or `h:mm:ss.s`), its length, and **Restore**, which takes it out of the list.
-- Sections are kept in time order. Sections that touch or overlap become one.
+- Sections are kept in time order. Sections that touch or overlap become one; while a handle is dragged, once it is let go.
 - At least one second must remain. At most 100 sections. Times outside the video are refused with the reason next to the field.
 - **Preview result** (a switch): playback jumps over removed sections, checked on every frame with `requestVideoFrameCallback`, so one or two frames of a section can show. Seeking into a removed section goes to its end. The picture stops for under 60 ms at a jump. With a converted video (12.3), a jump past the segments already made starts the conversion again there, and the picture stops for about 0.7 s (spikes.md S9).
 - **Cut mode**, for exports without a target size:
@@ -1140,7 +1140,7 @@ Rules that hold throughout:
 
 | Field | Values | Default |
 | --- | --- | --- |
-| Format | MP4, H.264 and AAC · MP4, H.265 and AAC · WebM, VP9 and Opus · Original format without encoding (only with **Keep original quality**, 18.4) | MP4, H.264 and AAC |
+| Format | MP4, H.264 and AAC · MP4, H.265 and AAC · WebM, VP9 and Opus · Original format without encoding (only with **Keep original quality**, 18.4, and then the only one) | MP4, H.264 and AAC; Original format with **Keep original quality** |
 | Folder | Shown as the path inside the root (`Trips/Beach`), or as the folder name and drive (`Videos (C:)`) outside it. **Change folder** opens the folder picker (5.2) | The original's folder |
 | Name | Text, with the extension of the format shown after it and not editable | `<original name> (edited)`, or `(edited 2)` and so on if taken |
 

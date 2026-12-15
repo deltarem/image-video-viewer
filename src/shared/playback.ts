@@ -11,6 +11,8 @@ export type VideoInfo = {
   durationMs: number | null;
   /** Copy-protected. The app only says so. */
   protected: boolean;
+  /** Frames per second, null when the file does not say. Edit mode steps by a frame (spec 18.3). */
+  frameRate?: number | null;
 };
 
 export type PlaybackResponse = {

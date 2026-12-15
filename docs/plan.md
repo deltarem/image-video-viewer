@@ -348,16 +348,18 @@ Two gaps in spec 18 that the plan fixes:
 
 **Edit mode** (UI; after decision E)
 
-- [ ] **T7.8 Edit mode shell.** **Edit** button and its disabled reasons, Edit mode inside `MediaCarouselDialog`, reducer state, tool bar from the registry, discard question, keys, `beforeunload`.
+- [x] **T7.8 Edit mode shell.** **Edit** button and its disabled reasons, Edit mode inside `MediaCarouselDialog`, reducer state, tool bar from the registry, discard question, keys, `beforeunload`.
   Spec 18.1, 18.2, 10.3, 10.4. Done when: C10 covers entering, leaving and the keys, and View mode behaves as before (all viewer tests pass).
-- [ ] **T7.9 Timeline.** `Timeline.tsx`: picture strip through `FrameLoader`, playhead, removed sections, handles as sliders with keys, original and result length.
+- [x] **T7.9 Timeline.** `Timeline.tsx`: picture strip through `FrameLoader`, playhead, removed sections, handles as sliders with keys, original and result length.
   Spec 18.3. Done when: C10 covers pointer and keyboard editing of sections.
-- [ ] **T7.10 Cut tool.** Remove section, list with typed times and **Restore**, preview that jumps with `requestVideoFrameCallback`, cut mode choice (copy only for trims) with the keyframe start shown.
+- [x] **T7.10 Cut tool.** Remove section, list with typed times and **Restore**, preview that jumps with `requestVideoFrameCallback`, cut mode choice (copy only for trims) with the keyframe start shown.
   Spec 18.4. Done when: C10 covers the list and the cut mode rules, and a browser test confirms the preview jumps (as S9).
-- [ ] **T7.11 Compress tool.** Target size field, figures from the estimate route, warnings, export refused when too small.
+- [x] **T7.11 Compress tool.** Target size field, figures from the estimate route, warnings, export refused when too small.
   Spec 18.5. Done when: C10 covers figures and warnings.
-- [ ] **T7.12 Export dialog.** Format, folder, name, estimate and warnings, progress with time left, cancel question, done and failure states; Refresh after the viewer closes when saved inside the root.
+- [x] **T7.12 Export dialog.** Format, folder, name, estimate and warnings, progress with time left, cancel question, done and failure states; Refresh after the viewer closes when saved inside the root.
   Spec 18.6, 18.8. Done when: C10 covers each state and E24 passes.
+
+  Done: C10 is `tests/unit/editor.test.tsx` (26 tests), E24 is `tests/e2e/editing.spec.ts` (3 tests, passing in Edge and Chrome). E24 also covers the preview jumps (at most two frames of each removed section, as S9), and axe and 200 % zoom in Edit mode. The playback route now also gives the frame rate, so a handle key moves by one frame. Preview jumps are in `playerActions.ts`; no lint rule limits where media elements are changed, and none was added.
 
 **Finish**
 

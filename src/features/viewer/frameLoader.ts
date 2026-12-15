@@ -50,6 +50,13 @@ export class FrameLoader {
     return this.off || this.frames.has(place) ? null : "loading";
   }
 
+  /** As `at`, but only the picture of that place: no stand-in from nearby (the edit timeline). */
+  exactly(seconds: number): string | null {
+    const url = this.frames.get(this.place(seconds));
+    if (url !== undefined) return url;
+    return this.off ? null : "loading";
+  }
+
   close(): void {
     this.abort.abort();
     for (const url of this.frames.values()) if (url) URL.revokeObjectURL(url);

@@ -6,8 +6,17 @@ import type { Problem } from "./problems";
 
 export type Source = "original" | "converted";
 
-/** The sources to try in turn, and what to say when none of them plays. */
-export type Plan = { sources: Source[]; problem: Problem };
+/**
+ * The sources to try in turn, and what to say when none of them plays. `tools` and `durationMs`
+ * come with the server's answer, for Edit mode (spec 18.1).
+ */
+export type Plan = {
+  sources: Source[];
+  problem: Problem;
+  tools?: boolean;
+  durationMs?: number | null;
+  frameRate?: number | null;
+};
 
 export const streamUrl = (mediaId: string) => `/api/media/${mediaId}/stream/index.m3u8`;
 
@@ -32,8 +41,13 @@ export async function planPlayback(
     return { sources: ["original"], problem: "unplayable" };
   }
   const { info, tools } = playback;
-  if (!tools) return { sources: ["original"], problem: "needs_tools" };
-  if (!info) return { sources: ["original"], problem: "damaged" };
+  const facts = {
+    tools,
+    durationMs: info?.durationMs ?? null,
+    frameRate: info?.frameRate ?? null,
+  };
+  if (!tools) return { sources: ["original"], problem: "needs_tools", ...facts };
+  if (!info) return { sources: ["original"], problem: "damaged", ...facts };
   if (info.protected) return nothing("protected");
   if (!info.videoCodec) return nothing("no_picture");
 
@@ -41,5 +55,5 @@ export async function planPlayback(
   const canConvert = info.durationMs !== null && canPlay("application/vnd.apple.mpegurl") !== "";
   const sources: Source[] = playsDirectly(info, canPlay) || !canConvert ? ["original"] : [];
   if (canConvert) sources.push("converted");
-  return { sources, problem: canConvert ? "damaged" : "unplayable" };
+  return { sources, problem: canConvert ? "damaged" : "unplayable", ...facts };
 }

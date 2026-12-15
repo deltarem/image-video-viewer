@@ -1,5 +1,6 @@
-// What the controls and keys of a video do (spec 10.10).
+// What the controls and keys of a video do (spec 10.10), and the jumps of the edit preview (18.4).
 import { useEffect, useState } from "react";
+import type { TimeRange } from "@/shared/editing/ranges";
 
 const SEEK_STEP_S = 5;
 const VOLUME_STEP = 0.1;
@@ -97,6 +98,31 @@ export function nextSpeed(current: number, step: 1 | -1): number | null {
 
 export function seekTo(video: HTMLVideoElement, seconds: number): void {
   video.currentTime = Math.min(video.duration, Math.max(0, seconds));
+}
+
+/**
+ * Plays the video without the removed sections: on every frame, a time inside one jumps to its end,
+ * and so does seeking into one. One or two frames of a section can show (spikes.md S9). Returns a
+ * function that stops it.
+ */
+export function skipRemoved(video: HTMLVideoElement, removed: readonly TimeRange[]): () => void {
+  const jump = () => {
+    const ms = video.currentTime * 1000;
+    const section = removed.find((r) => ms >= r.startMs && ms < r.endMs);
+    if (section) video.currentTime = Math.min(section.endMs / 1000, video.duration);
+  };
+  let frame: number | null = null;
+  const onFrame = () => {
+    jump();
+    frame = video.requestVideoFrameCallback(onFrame);
+  };
+  if ("requestVideoFrameCallback" in video) frame = video.requestVideoFrameCallback(onFrame);
+  // Seeking while paused shows no new frame until it is done. `timeupdate` covers what else changes the time.
+  for (const type of ["seeked", "timeupdate"]) video.addEventListener(type, jump);
+  return () => {
+    if (frame !== null) video.cancelVideoFrameCallback(frame);
+    for (const type of ["seeked", "timeupdate"]) video.removeEventListener(type, jump);
+  };
 }
 
 /** Keys while the focus is in the player. Returns whether the key was used. */
