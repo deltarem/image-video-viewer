@@ -6,6 +6,7 @@ import "@fluentui/react-icons/headless/styles.css";
 
 export { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 export { ArrowClockwise20Regular } from "@fluentui/react-icons/headless/svg/arrow-clockwise";
+export { Checkmark16Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 export { ChevronDown16Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 export { ChevronLeft24Regular } from "@fluentui/react-icons/headless/svg/chevron-left";
 export {

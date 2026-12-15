@@ -738,13 +738,16 @@ The browser's own controls do not tell the page where the pointer is on their ti
 | Preview | While the pointer is over the seek bar, or during a drag: the picture at that time (12.4) with the time under it, at most 240 × 180 pixels, kept inside the bar at both ends |
 | Time | `1:01 / 1:40` |
 | Volume | Mute button and a slider |
+| Speed | A button showing the speed, `1×`, with a menu above it: 0.25×, 0.5×, 0.75×, Normal, 1.25×, 1.5×, 1.75×, 2×. Also `>` and `<` (Shift+. and Shift+,). The chosen speed holds for the next videos too, until the page is loaded again. The sound keeps its pitch |
 | Full screen | Button, or a double click on the picture. The bar goes to full screen with the video and hides after 3 seconds without pointer or key |
 
-- Keys while the focus is in the player: Left and Right jump 5 seconds, Up and Down change the volume, Space plays and pauses. Elsewhere in the viewer the arrow keys change slides (10.4).
+- Keys while the focus is in the player: Left and Right jump 5 seconds, Up and Down change the volume, Space plays and pauses, `>` and `<` change the speed. In the speed menu the arrow keys move between speeds and Escape closes only the menu. Elsewhere in the viewer the arrow keys change slides (10.4).
 - The preview is made for whole steps of 1/200 of the length, at least a second. Pictures are requested one at a time, for the latest place of the pointer. Until a picture arrives, the nearest one within 10 steps stands in. Pictures are kept until the slide is left.
 - Without FFmpeg, or where no picture can be made, only the time is shown.
 - The picture is the keyframe before that time, so it can be some seconds older than the place a click leads to.
-- Edge and Chrome offered playback speed, picture-in-picture and downloading in the menu of their own controls. Picture-in-picture remains in the right-click menu of the video.
+- The speed button's name includes the speed shown, `Playback speed 1×`, so that voice control finds it by what is on screen.
+- A converted video (12.3) is made while it plays. At a speed above what the PC converts, 1.0 to 1.4 times for 4K, it waits now and then.
+- Edge and Chrome offered picture-in-picture and downloading in the menu of their own controls. Picture-in-picture remains in the right-click menu of the video.
 
 ---
 
@@ -950,7 +953,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | C6 | Arrow keys ignored when focus is in the video element or image is zoomed |
 | C7 | Original or converted stream for each codec and browser; the message for each kind of failure; the stream is stopped on leaving |
 | C8 | Date rail: places and labels without overlaps, the month shown, keys, click on a year, drag. Month headings: rows, keys over them, no headings when the months fail |
-| C9 | Video controls: play, time, jump at the end of a drag, preview with and without FFmpeg, keys, sound |
+| C9 | Video controls: play, time, jump at the end of a drag, preview with and without FFmpeg, keys, sound, speed menu and its keys, speed kept for the next video |
 
 ### 15.3 Browser tests (Playwright, picker stubbed)
 
@@ -978,7 +981,7 @@ A placeholder does not count as a preview. Timeouts count as failures.
 | E20 | A whole run leaves no absolute path in the log (checked after the last test) | 4.1 |
 | E21 | Every sample of [formats.md](./formats.md), one after the other with **Next**: picture, sound, a jump forwards and back; messages for the others. No FFmpeg left after closing, quick skipping, or losing the page | 10.8, 12.3 |
 | E22 | Sort by date: newest first, each month under its heading; rail by click, drag, wheel and keyboard; viewer in date order; other folders and Refresh; axe in both themes | 9.9 |
-| E23 | Seek bar: the picture follows the pointer and stays on the screen at both ends; click and drag; keyboard; full screen | 10.10, 12.4 |
+| E23 | Seek bar: the picture follows the pointer and stays on the screen at both ends; click and drag; keyboard; full screen. Speed: menu, Escape, the video plays twice as fast, axe with the menu open | 10.10, 12.4 |
 
 ### 15.4 Manual and environment checks
 

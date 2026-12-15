@@ -71,6 +71,7 @@ Other codecs that FFmpeg can read should convert as well, but are unverified.
 - The first picture of a converted video takes 0.5 to 4 seconds, and so does a jump.
 - One video is converted at a time. Two tabs with converted videos take turns and both become slow.
 - HDR videos that are converted lose their HDR information, and their colours look flat. Unverified.
+- A converted video waits now and then when it is played faster than the PC converts it.
 - Converted sound is stereo. Only the first sound track is played, and there are no subtitles.
 - MPEG-TS and MPEG files have no index. If their keyframes are more than 12 seconds apart, the picture can be missing right after a jump.
 - Files without a usable clock (`.m2v`, some DVD files) are read from start to end once to find their length. If that takes more than 30 seconds, the file keeps its preview but is not converted.

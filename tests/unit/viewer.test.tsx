@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // The viewer (spec 10): C4 edges and wording, C5 late answers, C6 arrow keys, C9 video controls, messages and release.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MediaCarouselDialog,
   type MediaCarouselDialogProps,
 } from "@/features/viewer/MediaCarouselDialog";
+import { setSpeed } from "@/features/viewer/playerActions";
 import type { MediaItem, MediaPageResponse } from "@/shared/api";
 import type { PlaybackResponse, VideoInfo } from "@/shared/playback";
 import { fakeLayout, fakeViewerElements, media } from "../support/jsdomLayout";
@@ -356,6 +357,62 @@ describe("video controls (C9)", () => {
     expect(slider("Volume").value).toBe("0");
     fireEvent.input(slider("Volume"), { target: { value: 0.5 } });
     expect([video.muted, video.volume]).toEqual([false, 0.5]);
+  });
+
+  it("plays faster or slower, also the next video", async () => {
+    kinds[6] = { name: "6.mp4", kind: "video" };
+    const { video } = await openVideo();
+    try {
+      const speed = screen.getByRole("button", { name: /^Playback speed/ });
+      expect(speed.textContent).toBe("1×");
+      fireEvent.click(speed);
+      const menu = screen.getByRole("menu", { name: "Playback speed" });
+      const items = within(menu).getAllByRole("menuitemradio");
+      expect(items.map((i) => i.textContent)).toEqual([
+        "0.25×",
+        "0.5×",
+        "0.75×",
+        "Normal",
+        "1.25×",
+        "1.5×",
+        "1.75×",
+        "2×",
+      ]);
+      expect(document.activeElement).toBe(
+        within(menu).getByRole("menuitemradio", { name: "Normal" }),
+      );
+      // The keys stay in the menu: no jump, no other slide, and the viewer stays open.
+      video.currentTime = 50;
+      for (const key of ["ArrowDown", "ArrowLeft", "ArrowRight"]) press(key);
+      expect(document.activeElement?.textContent).toBe("1.25×");
+      expect([video.currentTime, heading()]).toEqual([50, "5.mp4"]);
+      press("Escape");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(document.activeElement).toBe(speed);
+      expect(screen.getByRole("dialog")).toBeTruthy();
+
+      fireEvent.click(speed);
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "1.5×" }));
+      expect([video.playbackRate, video.defaultPlaybackRate]).toEqual([1.5, 1.5]);
+      fireEvent(video, new Event("ratechange"));
+      expect(speed.textContent).toBe("1.5×");
+      press(">", video);
+      expect(video.playbackRate).toBe(1.75);
+      press("<", video);
+      press("<", video);
+      expect(video.playbackRate).toBe(1.25);
+
+      // The next video starts at the same speed.
+      press("ArrowRight", button("Close"));
+      await waitFor(() => expect(heading()).toBe("6.mp4"));
+      const active = () => document.querySelector<HTMLVideoElement>("[data-active] video");
+      await waitFor(() => expect(active()?.getAttribute("src")).toBe("/api/media/m_6/content"));
+      const next = active()!;
+      expect(next).not.toBe(video);
+      expect(next.playbackRate).toBe(1.25);
+    } finally {
+      setSpeed(document.createElement("video"), 1);
+    }
   });
 });
 

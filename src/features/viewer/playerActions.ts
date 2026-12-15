@@ -4,6 +4,14 @@ import { useEffect, useState } from "react";
 const SEEK_STEP_S = 5;
 const VOLUME_STEP = 0.1;
 
+/** The speeds on offer, as on YouTube and in the browsers' own menu. */
+export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+/** The speed chosen last. It holds for the next videos as well, until the page is loaded again. */
+let chosenSpeed = 1;
+
+/** "1.5×" */
+export const speedText = (speed: number) => `${speed}×`;
+
 /** A copy of the video's state that React can draw. */
 export type Playback = {
   time: number;
@@ -14,11 +22,12 @@ export type Playback = {
   muted: boolean;
   /** The picture stands still until more has arrived. */
   waiting: boolean;
+  speed: number;
 };
 
 const STATE_EVENTS = [
   ...["loadedmetadata", "durationchange", "timeupdate", "play", "pause", "ended", "volumechange"],
-  ...["waiting", "seeking", "seeked", "playing", "canplay"],
+  ...["waiting", "seeking", "seeked", "playing", "canplay", "ratechange"],
 ];
 
 export const isPlaying = (p: Pick<Playback, "paused" | "ended">) => !p.paused && !p.ended;
@@ -32,9 +41,10 @@ export function usePlayback(video: HTMLVideoElement | null): Playback | null {
       if (e.type === "waiting" || e.type === "seeking") waiting = true;
       if (e.type === "seeked" || e.type === "playing" || e.type === "canplay") waiting = false;
       const { currentTime: time, duration, paused, ended, volume, muted } = video;
+      const speed = video.playbackRate;
       setPlayback(
         Number.isFinite(duration) && duration > 0
-          ? { time, duration, paused, ended, volume, muted, waiting }
+          ? { time, duration, paused, ended, volume, muted, waiting, speed }
           : null,
       );
     };
@@ -63,6 +73,28 @@ export function toggleSound(video: HTMLVideoElement): void {
   else video.muted = !video.muted;
 }
 
+/** Plays at a speed, and remembers it for the next videos. The pitch of the sound stays. */
+export function setSpeed(video: HTMLVideoElement, speed: number): void {
+  chosenSpeed = speed;
+  // A new source starts at the default speed.
+  video.defaultPlaybackRate = speed;
+  video.playbackRate = speed;
+}
+
+/** Gives a new video the speed chosen last. */
+export function applyChosenSpeed(video: HTMLVideoElement): void {
+  video.defaultPlaybackRate = chosenSpeed;
+  video.playbackRate = chosenSpeed;
+}
+
+/** The next speed up or down from the current one, or null at the end. */
+export function nextSpeed(current: number, step: 1 | -1): number | null {
+  const at = SPEEDS.findIndex((s) => s >= current);
+  const index =
+    (at < 0 ? SPEEDS.length : at) + (step === 1 ? (SPEEDS[at] === current ? 1 : 0) : -1);
+  return SPEEDS[index] ?? null;
+}
+
 export function seekTo(video: HTMLVideoElement, seconds: number): void {
   video.currentTime = Math.min(video.duration, Math.max(0, seconds));
 }
@@ -85,6 +117,12 @@ export function playerKey(key: string, target: HTMLElement, video: HTMLVideoElem
     case "ArrowDown": {
       if (slider) return false;
       setVolume(video, video.volume + (key === "ArrowUp" ? VOLUME_STEP : -VOLUME_STEP));
+      return true;
+    }
+    case ">":
+    case "<": {
+      const speed = nextSpeed(video.playbackRate, key === ">" ? 1 : -1);
+      if (speed !== null) setSpeed(video, speed);
       return true;
     }
     default:

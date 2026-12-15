@@ -300,7 +300,8 @@ Centred welcome card, `--raised` background, `--radius-xl`, max width 480 px. Th
 
 - Full-viewport `<dialog>`. Top bar: filename (subtitle), folder (body small, `--viewer-text-2`), position centred (body, tabular numbers), Close on the right.
 - Previous and Next are 48 px circular `--viewer-control` buttons, vertically centred. Disabled ones drop to 40% opacity and stay in place so the layout doesn't shift.
-- The zoom bar shows only for images. Videos have their controls in the same place, on `--viewer-bar`: play, seek bar, time, mute, volume, full screen.
+- The zoom bar shows only for images. Videos have their controls in the same place, on `--viewer-bar`: play, seek bar, time, mute, volume, speed, full screen.
+- Speed: a text button, `1.5×` in body small with tabular numbers, at least 44 px wide. Its menu opens above it, aligned right: `--viewer-bar` with a full 1 px `--viewer-control-hover` outline, `--radius-lg` and `--shadow-popover`. Items in body small, a 16 px check before the speed in use, "Normal" for 1×.
 - Seek bar and volume: 4 px track in `--control-border`, the part played in `--viewer-text`, a 12 px round knob. The part up to the pointer is `--viewer-text-2`. No blue (4.5). The clickable area is 32 px high.
 - The preview above the seek bar: the picture with a 2 px `--viewer-text` outline on all sides and `--radius-md`, at most 240 × 180 px. Under it the time, as caption on `--badge-bg`.
 - Loading shows a 24 px spinner centred on the stage, over the scaled thumbnail if one exists.

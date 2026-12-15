@@ -1,11 +1,13 @@
 // The viewer (plan phase 3): E4 to E7, E10, E11, E13 to E15 and the viewer part of E17.
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { rename } from "node:fs/promises";
 import { cards, chooseRoot, fixtures, grid, selectFolder } from "./app";
 
 const viewer = (page: Page) => page.getByRole("dialog");
 const title = (page: Page) => viewer(page).getByRole("heading");
-const button = (page: Page, name: string) => viewer(page).getByRole("button", { name });
+const button = (page: Page, name: string) =>
+  viewer(page).getByRole("button", { name, exact: true });
 const video = (page: Page) => viewer(page).locator("video");
 const original = (page: Page, name: string) =>
   viewer(page).locator(`img[alt="${name}"][data-visible]`);
@@ -375,6 +377,42 @@ test("E23: controls by keyboard and in full screen", async ({ page }, testInfo) 
   await expect(title(page)).toHaveText("a long.mp4");
   await button(page, "Exit full screen").click();
   await expect(button(page, "Exit full screen")).toHaveCount(0);
+});
+
+test("E23: playback speed", async ({ page }, testInfo) => {
+  await openFolder(page, fixtures().viewerRoot);
+  await openItem(page, 1);
+  await expect(button(page, "Play")).toBeEnabled();
+  const speed = viewer(page).getByRole("button", { name: /^Playback speed/ });
+  await expect(speed).toHaveText("1×");
+  await speed.click();
+  const menu = viewer(page).getByRole("menu", { name: "Playback speed" });
+  await expect(menu.getByRole("menuitemradio", { name: "Normal" })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath("speed-menu.png") });
+  const axe = await new AxeBuilder({ page }).include("dialog").analyze();
+  expect(axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual(
+    [],
+  );
+  // Escape closes the menu, and only the menu.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(viewer(page)).toBeVisible();
+  await expect(speed).toBeFocused();
+
+  await speed.click();
+  await menu.getByRole("menuitemradio", { name: "2×" }).click();
+  await expect(speed).toHaveText("2×");
+  await button(page, "Mute").click();
+  await button(page, "Play").click();
+  // Two seconds of video in about one.
+  const at = () => video(page).evaluate((v: HTMLVideoElement) => v.currentTime);
+  await expect.poll(at).toBeGreaterThan(0.5);
+  const [start, t0] = [await at(), Date.now()];
+  await page.waitForTimeout(2000);
+  const rate = ((await at()) - start) / ((Date.now() - t0) / 1000);
+  expect(rate).toBeGreaterThan(1.6);
+  await page.keyboard.press("Shift+Comma");
+  await expect(speed).toHaveText("1.75×");
 });
 
 test("E14: each slide is announced", async ({ page }) => {

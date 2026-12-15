@@ -183,3 +183,79 @@
     border: 1px solid CanvasText;
   }
 }
+
+/* Playback speed: a text button with a menu above it (brand 8.4). */
+.speed {
+  position: relative;
+  flex: none;
+}
+
+.speedButton {
+  composes: button;
+  width: auto;
+  min-width: 44px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.speedButton[aria-expanded="true"] {
+  background: var(--viewer-control-hover);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 2;
+  display: grid;
+  min-width: 112px;
+  padding: 4px;
+  border: 1px solid var(--viewer-control-hover);
+  border-radius: var(--radius-lg);
+  background: var(--viewer-bar);
+  box-shadow: var(--shadow-popover);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--viewer-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.item:hover,
+.item:focus-visible {
+  background: var(--viewer-control-hover);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--viewer-focus);
+  outline-offset: -2px;
+}
+
+.check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+@media (forced-colors: active) {
+  .menu {
+    border-color: CanvasText;
+  }
+}

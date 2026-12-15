@@ -7,11 +7,13 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
 import { formatDuration } from "../browser/text";
 import {
+  Checkmark16Regular,
   FullScreenMaximize20Regular,
   FullScreenMinimize20Regular,
   Pause20Filled,
@@ -19,11 +21,15 @@ import {
   Speaker220Regular,
   SpeakerMute20Regular,
 } from "../ui/icons";
+import { useDismiss } from "../ui/useDismiss";
 import { FrameLoader, frameStep } from "./frameLoader";
 import {
   isPlaying,
   seekTo,
+  setSpeed,
   setVolume,
+  SPEEDS,
+  speedText,
   togglePlay,
   toggleSound,
   type Playback,
@@ -51,11 +57,12 @@ export function VideoControls({
   onFullscreen: () => void;
 }) {
   const disabled = !video || !playback;
-  const { time, duration, volume, muted } = playback ?? {
+  const { time, duration, volume, muted, speed } = playback ?? {
     time: 0,
     duration: 0,
     volume: 1,
     muted: false,
+    speed: 1,
   };
   const playing = playback !== null && isPlaying(playback);
   const silent = muted || volume === 0;
@@ -103,6 +110,7 @@ export function VideoControls({
           onInput={(to) => setVolume(video!, to)}
         />
       </div>
+      <SpeedMenu speed={speed} disabled={disabled} onChoose={(to) => setSpeed(video!, to)} />
       <button
         type="button"
         className={styles.button}
@@ -113,6 +121,102 @@ export function VideoControls({
       >
         {fullscreen ? <FullScreenMinimize20Regular /> : <FullScreenMaximize20Regular />}
       </button>
+    </div>
+  );
+}
+
+/** The speed button and its menu, which opens upwards. */
+function SpeedMenu({
+  speed,
+  disabled,
+  onChoose,
+}: {
+  speed: number;
+  disabled: boolean;
+  onChoose: (speed: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = (returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) button.current?.focus();
+  };
+  useDismiss(open, area, (reason) => close(reason === "escape"));
+  // The menu opens on the speed in use.
+  useEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
+  }, [open]);
+
+  // The menu keeps its keys from the player and the viewer: no seeking, no other slide.
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Tab") return close(false);
+    e.stopPropagation();
+    const items = [...menu.current!.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const focus = (i: number) => items[(i + items.length) % items.length]!.focus();
+    switch (e.key) {
+      case "Escape":
+        // Without this the viewer closes as well.
+        e.preventDefault();
+        return close(true);
+      case "ArrowDown":
+        e.preventDefault();
+        return focus(at + 1);
+      case "ArrowUp":
+        e.preventDefault();
+        return focus(at - 1);
+      case "Home":
+      case "End":
+        e.preventDefault();
+        return focus(e.key === "Home" ? 0 : items.length - 1);
+    }
+  };
+  return (
+    <div className={styles.speed} ref={area}>
+      <button
+        ref={button}
+        type="button"
+        className={styles.speedButton}
+        // The text that is shown is part of the name, for voice control.
+        aria-label={`Playback speed ${speedText(speed)}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Playback speed (< >)"
+        disabled={disabled}
+        onClick={() => (open ? close(false) : setOpen(true))}
+      >
+        {speedText(speed)}
+      </button>
+      {open ? (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label="Playback speed"
+          className={styles.menu}
+          onKeyDown={onMenuKey}
+        >
+          {SPEEDS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="menuitemradio"
+              aria-checked={s === speed}
+              className={styles.item}
+              onClick={() => {
+                onChoose(s);
+                close(true);
+              }}
+            >
+              <span className={styles.check}>
+                {s === speed ? <Checkmark16Regular aria-hidden="true" /> : null}
+              </span>
+              {s === 1 ? "Normal" : speedText(s)}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

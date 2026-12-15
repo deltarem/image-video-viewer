@@ -15,7 +15,7 @@ import { apiSend } from "../browser/api";
 import { useThumbnail } from "../browser/useThumbnail";
 import { Spinner } from "../ui/controls";
 import { ORIGINAL_DELAY_MS, Preview, useDelayed, useSettledMark } from "./Preview";
-import { playerKey, togglePlay, usePlayback } from "./playerActions";
+import { applyChosenSpeed, playerKey, togglePlay, usePlayback } from "./playerActions";
 import { planPlayback, streamUrl, type Plan, type Source } from "./playbackPlan";
 import { contentUrl, findProblem, ProblemMessage, type Problem } from "./problems";
 import { useFullscreen } from "./useFullscreen";
@@ -156,6 +156,7 @@ function Player({
   });
   useEffect(() => {
     const video = ref.current!;
+    applyChosenSpeed(video);
     const abort = new AbortController();
     let plan: Plan = { sources: [], problem: "unplayable" };
     let current: Source | undefined;

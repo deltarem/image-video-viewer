@@ -37,7 +37,7 @@ Asked for: a small picture above the seek bar, as on YouTube. Done (spec 10.10, 
 | Pictures | Made by FFmpeg when the pointer is there, from the nearest keyframe. About 0.2 s for small videos and 0.3 to 0.7 s for 4K, also in the middle of a 9 GB file |
 | Formats | Checked with all 51 samples, also while a video is being converted. No new dependency |
 
-No longer there: the playback speed and download entries of the browser's own controls.
+Playback speed is back in the bar, as a button with a menu (0.25× to 2×), and with `>` and `<`. No longer there: the download entry of the browser's own controls.
 
 ## Sort by date (branch `video-formats`)
 
@@ -58,6 +58,8 @@ Not done: dates from inside MKV, AVI and the other video formats, which use the 
 ## Test results for the features above
 
 Unit: 562 passed, 3 skipped (opt-in). Browser, Edge and Chrome: 132 passed, 2 skipped (opt-in), in one full run on 2026-12-15 with the month headings. Lint, typecheck, format and build clean.
+
+With playback speed added after that: unit 563 passed, and the browser tests of the viewer, the formats and accessibility pass in both browsers. The full browser suite was not repeated.
 
 Earlier runs had three failures in Edge, none of them in the app: two tests had timing mistakes, now fixed, and one preview waited behind previews requested by earlier tests while a build slowed the PC down.
 
