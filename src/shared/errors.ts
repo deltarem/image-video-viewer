@@ -44,6 +44,23 @@ export const ERRORS = {
   thumbnail_failed: { status: 422, message: "Preview unavailable" },
   conversion_failed: { status: 422, message: "This video can't be converted for playback." },
   video_tools_unavailable: { status: 422, message: "Video previews need FFmpeg." },
+  export_busy: {
+    status: 409,
+    message: "Another video is being saved. Wait until it is done, then try again.",
+  },
+  file_exists: { status: 409, message: "A file with this name already exists." },
+  edit_invalid: { status: 422, message: "These changes can't be saved. Check the sections." },
+  invalid_name: {
+    status: 422,
+    message: 'Use a name without \\ / : * ? " < > | and not ending in a dot or space.',
+  },
+  destination_unavailable: {
+    status: 422,
+    message: "The video can't be saved in this folder. Choose a folder on this PC.",
+  },
+  not_enough_space: { status: 422, message: "There isn't enough free space on this drive." },
+  target_too_small: { status: 422, message: "This size is too small for a video of this length." },
+  not_editable: { status: 422, message: "This video can't be edited." },
   picker_unavailable: {
     status: 500,
     message: "The folder picker couldn't start. Check that PowerShell is available.",

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { PICKER_TIMEOUT_MS } from "../config";
-import { parsePickerOutput, type FolderPicker, type PickResult } from "./types";
+import { parsePickerOutput, type FolderPicker, type PickPurpose, type PickResult } from "./types";
 
 export function powershellExecutable(): string {
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
@@ -29,7 +29,7 @@ export class WindowsFolderPicker implements FolderPicker {
     private readonly timeoutMs = PICKER_TIMEOUT_MS,
   ) {}
 
-  pick(startAt?: string, signal?: AbortSignal): Promise<PickResult> {
+  pick(startAt?: string, signal?: AbortSignal, purpose: PickPurpose = "root"): Promise<PickResult> {
     if (signal?.aborted) return Promise.resolve({ status: "cancelled" });
     // Fixed argument array, no shell. The only variable argument is a server-held start folder.
     const args = [
@@ -42,6 +42,7 @@ export class WindowsFolderPicker implements FolderPicker {
       this.script,
     ];
     if (startAt) args.push("-StartAt", startAt);
+    if (purpose === "export") args.push("-Purpose", "export");
     return new Promise((resolve) => {
       let child;
       try {

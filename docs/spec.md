@@ -226,9 +226,9 @@ Index: `(state, lane, priority, id)`; unique `(rootId, generation, mediaId, type
 
 **service_state**: key/value rows for `workerHeartbeatMs`, `pickerLock`, `ffmpegAvailable`, `ffprobeAvailable`, `hardwareEncoders` (18.6).
 
-**exports** (18.6): `id, sessionId, mediaId, state (queued|running|cancelling|done|failed|cancelled), project, settings (JSON), destinationId, fileName, partPath, percent, startedAtMs, remainingMs, leaseUntilMs, errorCode`. **[Decision]** This table is the queue of exports; they are not rows of `jobs`, which belong to a root and a generation and are cancelled by a Refresh. `partPath` is the absolute path of the unfinished file and never leaves the server.
+**exports** (18.6): `id, sessionId, mediaId, state (queued|running|cancelling|done|failed|cancelled), project, settings, source (JSON), destinationPath, label, insideRoot, fileName, partPath, percent, startedAtMs, finishedAtMs, remainingMs, leaseUntilMs, errorCode, createdAtMs`. **[Decision]** This table is the queue of exports; they are not rows of `jobs`, which belong to a root and a generation and are cancelled by a Refresh. `source` holds what the worker needs to check the original again (12.1) and to build the command. `source`, `destinationPath` and `partPath` hold absolute paths and never leave the server. `label` is the folder as the dialog shows it (18.6), fixed when the export is requested.
 
-**export_destinations** (18.8): `id, sessionId, path, label`.
+**export_destinations** (18.8): `id, sessionId, path, label, insideRoot`.
 
 ---
 
@@ -245,11 +245,11 @@ Index: `(state, lane, priority, id)`; unique `(rootId, generation, mediaId, type
 ### 5.2 Picker process
 
 - The server spawns `scripts/pick-folder.ps1` with `child_process.spawn`, `shell: false`, and a fixed argument array. No request data is ever placed in the arguments. The only optional argument is a server-held starting path (used for Retry).
-- **[Decision]** Executable: `pwsh.exe` if found (gives the modern Windows folder dialog), otherwise `powershell.exe`. Arguments: `-NoProfile -NonInteractive -ExecutionPolicy Bypass -STA -File <script> [-StartAt <path>]`.
+- **[Decision]** Executable: `pwsh.exe` if found (gives the modern Windows folder dialog), otherwise `powershell.exe`. Arguments: `-NoProfile -NonInteractive -ExecutionPolicy Bypass -STA -File <script> [-StartAt <path>] [-Purpose export]`. `-Purpose export` is the picker for where to save a video (18.9).
 - Script behaviour:
   - Calls no cmdlets (`Test-Path`, `New-Object`, `ConvertTo-Json` and so on). In pwsh 7 the first cmdlet call searches every module folder and took 4 to 5 s on the development PC; with .NET calls only, the dialog appears in 1.2 to 1.6 s (spike S1). Loads WinForms with `[Reflection.Assembly]::Load('System.Windows.Forms')`, falling back to `Add-Type` on Windows PowerShell 5.1.
   - Sets `[Console]::OutputEncoding` to UTF-8 so non-ASCII paths survive.
-  - Uses `System.Windows.Forms.FolderBrowserDialog` with `ShowNewFolderButton = $false` and a description "Choose a folder to browse".
+  - Uses `System.Windows.Forms.FolderBrowserDialog` with `ShowNewFolderButton = $false` and a description "Choose a folder to browse". With `-Purpose export`: "Choose where to save the video", with the new-folder button.
   - Shows the dialog owned by a hidden `TopMost` form so it appears in front of the browser. `TopMost` MUST be set after the form is shown: set before, it has no effect and the dialog opens behind the browser.
   - Writes one JSON line to stdout: `{"status":"selected","path":"D:\\Photos","driveType":"Fixed"}` or `{"status":"cancelled"}`. `driveType` comes from `System.IO.DriveInfo`.
 - One picker at a time across the app. A second request returns 409 `picker_busy`, and the message says where to look for the open dialog.
@@ -441,7 +441,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/media/{id}/stream/{n}.ts` *added* | Segment `n`, 4 seconds long |
 | `GET /api/media/{id}/frame?at={seconds}` *added* | A small JPEG from near that time, for the seek bar (12.4). `at` is a whole number. 422 `thumbnail_failed` or `video_tools_unavailable`; other errors as for `content` |
 | `DELETE /api/media/{id}/stream` *added* | Stops the conversion of this video. 204 |
-| `POST /api/exports/destination`, `POST /api/exports/estimate`, `POST /api/exports`, `GET` and `DELETE /api/exports/{id}`, `GET /api/media/{id}/keyframe` *added* | Video editing, see 18.9 |
+| `POST /api/exports/destination`, `POST /api/exports/check`, `POST /api/exports/estimate`, `POST /api/exports`, `GET` and `DELETE /api/exports/{id}`, `GET /api/media/{id}/keyframe` *added* | Video editing, see 18.9 |
 | `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
 | `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
 
@@ -1123,7 +1123,7 @@ Rules that hold throughout:
 - **Target size** in MB, where 1 MB is 1,000,000 bytes, as messaging apps and upload limits count it. Empty means no target.
 - The panel shows, for the original and the result: file size, resolution, video bitrate, sound bitrate, and the estimated compression in percent. The figures come from the server (`POST /api/exports/estimate`), so the panel and the export use the same calculation. They update when the cuts or the target change.
 - Calculation for a target of `B` bytes and a result of `D` seconds (after cuts):
-  - Total bitrate `T = B × 8 × 0.97 / D`. The 3 % is for the container. Measured with two-pass libx264: 1.5 to 2.7 % under the target for 2, 4 and 8 MB.
+  - Total bitrate `T = B × 8 × 0.97 / D`. The 3 % is for the container. Measured with two-pass libx264: 1.5 to 2.7 % under the target for 2, 4 and 8 MB. Through the export runner on a generated 8 s clip with a 600 KB target (U19): libx264 0.9 %, libx265 1.8 %, libvpx-vp9 8.8 % under.
   - Sound: AAC stereo, 128 kbps, or 96 kbps when `T` is below 1 Mbps. Opus for WebM at the same rates.
   - Video bitrate `V = T − sound`.
   - Resolution: the original, unless the video bitrate gives fewer than 0.035 bits per pixel per frame. Then the next step down from 2160, 1440, 1080, 720, 540, 480, 360 lines (on the shorter side) that reaches it. Never larger than the original. The aspect ratio stays, with even numbers.
@@ -1162,9 +1162,9 @@ Rules that hold throughout:
 
 - **Encoded exports**: the kept ranges become `trim` and `atrim` pairs joined by the `concat` filter in one `-filter_complex`, followed by the picture filters. Both streams are cut by the same times, so they stay in sync. Measured on a 60 s sample with three kept ranges: video and sound both exactly 34.5 s.
   - With a target size: two-pass libx264, libx265 or libvpx-vp9 at the bitrate from 18.5, with the same presets as below (medium; `cpu-used 4` for VP9, not measured in two-pass). Pass 1 writes no video, only its log file.
-  - Without: libx264 CRF 18 preset medium, libx265 CRF 18 preset medium, libvpx-vp9 CRF 28 with `-b:v 0 -deadline good -cpu-used 4 -row-mt 1`. All three gave the same VMAF on generated video, within 0.2 points (spikes.md S8). If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, with the software encoder as the fallback if it fails in the first second. Quick Sync: `h264_qsv -global_quality 21` and `hevc_qsv -global_quality 20`, preset medium. On generated video they scored up to 2 (H.264) and 3.2 (H.265) VMAF points below the software settings, at 5 to 8 times the speed (spikes.md S8).
+  - Without: libx264 CRF 18 preset medium, libx265 CRF 18 preset medium, libvpx-vp9 CRF 28 with `-b:v 0 -deadline good -cpu-used 4 -row-mt 1`. All three gave the same VMAF on generated video, within 0.2 points (spikes.md S8). If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, with the software encoder as the fallback if it fails before writing its first frame. **[Decision]** Not "in the first second": `trim` decodes the original from its start, so when the beginning is cut away the encoder may get its first frame only after many seconds. Measured: Quick Sync refuses a 16 x 16 picture when it opens, and the export then finishes with libx264 (U19). Quick Sync: `h264_qsv -global_quality 21` and `hevc_qsv -global_quality 20`, preset medium. On generated video they scored up to 2 (H.264) and 3.2 (H.265) VMAF points below the software settings, at 5 to 8 times the speed (spikes.md S8).
   - Sound as in 18.5 when compressing, otherwise AAC 192 kbps (Opus 160 kbps for WebM), always stereo. Only the first sound track. No subtitles, and no chapters, whose times would be wrong after cuts. Rotation is applied to the picture. MP4 files get `-movflags +faststart`, so they start playing before they are fully read.
-- **Keep original quality** (one kept part, 18.4): an `ffconcat` list names the original once, with `inpoint` and `outpoint`, read with `-f concat -c copy`. The original is opened a second time only for its details (`-map_metadata 1`). MTS and M2TS are written with 192-byte packets, as AVCHD cameras do. One run, no parts written. Both points count in the file's own clock (MPEG-TS files start at about 1.4 s). `inpoint` is the keyframe's display time for MP4, MOV, M4V, 3GP, MKV and WebM, and 1 ms before the keyframe's decoding time for MTS and M2TS, where the concat demuxer would otherwise drop the keyframe. Measured on generated samples in all nine: 0.1 to 0.3 s, video and sound within 1 ms (spikes.md S7). Other containers are encoded.
+- **Keep original quality** (one kept part, 18.4): an `ffconcat` list names the original once, with `inpoint` and `outpoint`, read with `-f concat -c copy`. The original is opened a second time only for its details (`-map_metadata 1`). MTS and M2TS are written with 192-byte packets, as AVCHD cameras do. One run, no parts written. Both points count in the file's own clock (MPEG-TS files start at about 1.4 s). `inpoint` is the keyframe's display time for MP4, MOV, M4V, 3GP, MKV and WebM, and 1 ms before the keyframe's decoding time for MTS and M2TS, where the concat demuxer would otherwise drop the keyframe. Measured on generated samples in all nine: 0.1 to 0.3 s, video and sound within 1 ms (spikes.md S7). Through the export runner on every copyable format sample (U19): the part starts on the keyframe and ends two or three frames after `outpoint`. With B-frames the picture starts up to 80 ms after the sound, which then begins with the sound from just before the keyframe, so the two stay in sync. Other containers are encoded.
 - `-map_metadata 0` keeps the recording date in the header, so the new file sorts next to its original in date order (6.8).
 - **Hardware encoders**: at start the worker tries a one-frame encode with `h264_qsv` and `hevc_qsv`, and remembers those that work. FFmpeg lists encoders whether the hardware is there or not. **[Decision]** Only Quick Sync is used: it is the only one with measured settings. NVIDIA (`nvenc`) and AMD (`amf`) encoders could not be tried on the reference PC, so those PCs encode in software. Hardware is never used for a target size: its single pass misses the size by more.
 - FFmpeg runs at the worker's below-normal priority (11.1), with `-progress pipe:1`. Percent is `(finished passes + out_time / D) / passes`. The remaining time is `elapsed × (1 − p) / p`.
@@ -1192,11 +1192,12 @@ Rules that hold throughout:
 
 | Method and route | Result |
 | --- | --- |
-| `POST /api/exports/destination` | Body `{ startAt?: destinationId }`. Opens the folder picker (5.2) titled "Choose where to save the video", with the new-folder button. 201 `{ destinationId, label }`, 204 on cancel, 409 `picker_busy`, 422 `destination_unavailable` |
+| `POST /api/exports/destination` | Body `{ mediaId, startAt?: destinationId }`. Opens the folder picker (5.2) titled "Choose where to save the video", with the new-folder button, in `startAt` or else the original's folder. 201 `{ destinationId, label, insideRoot }`, 204 on cancel, 409 `picker_busy`, 422 `destination_unavailable`, 500 `picker_unavailable` |
+| `POST /api/exports/check` | **[Decision]** Body `{ mediaId, format, destinationId?, name? }`, for the dialog's Folder and Name fields. Without `name`: 200 `{ fileName, label, insideRoot }` with the first free default name (`clip (edited).mp4`, then `(edited 2)`). With `name`: that name checked; 409 `file_exists` carries the next free `fileName`; 422 `invalid_name`, `destination_unavailable`. Without `destinationId`: the original's folder |
 | `POST /api/exports/estimate` | Body `{ project, format, cutMode }`. 200 with original and result: `bytes`, `width`, `height`, `videoBitrate`, `audioBitrate`, `durationMs`, plus `compressionPercent`, `warnings` (`already_small`, `quality_low`, `too_small`, `long_export`), `smallestUsefulBytes` and `seconds`. 422 `edit_invalid` |
 | `GET /api/media/{id}/keyframe?near=<ms>` | **[Decision]** The keyframe nearest to a time, where a copied trim would start (18.4): 200 `{ ms }`. FFprobe reads only about 10 s around the time (`-read_intervals`), so long files stay fast. 422 `not_editable`, other errors as for `frame` |
-| `POST /api/exports` | Body `{ project, format, cutMode, destinationId, name }`. 202 `{ exportId, fileName }`. 409 `export_busy` or `file_exists`; 422 `edit_invalid`, `invalid_name`, `destination_unavailable`, `not_enough_space`, `target_too_small`, `not_editable`, `video_tools_unavailable`; other errors as for `content` |
-| `GET /api/exports/{id}` | `{ state, percent, elapsedMs, remainingMs, fileName, label, errorCode }`. Renews the lease (18.6) |
+| `POST /api/exports` | Body `{ project, format, cutMode, destinationId?, name }`; without `destinationId` the original's folder. 202 `{ exportId, fileName }`. 409 `export_busy` or `file_exists` (with the next free `fileName`); 422 `edit_invalid`, `invalid_name`, `destination_unavailable`, `not_enough_space`, `target_too_small`, `not_editable`, `video_tools_unavailable`; other errors as for `content` |
+| `GET /api/exports/{id}` | `{ state, percent, elapsedMs, remainingMs, fileName, label, insideRoot, errorCode }`. `errorCode` after a failure: `file_unavailable` (the original changed or is gone), `destination_unavailable`, `not_enough_space`, `export_failed`, `interrupted`. `fileName` is the final name, which differs from the one asked for if that was taken meanwhile (18.8). Renews the lease (18.6) |
 | `DELETE /api/exports/{id}` | Cancels. 202, then the state becomes `cancelled` |
 
 All are session-bound and need the CSRF token for POST and DELETE (8.1). An export belongs to the session that started it.
@@ -1210,8 +1211,10 @@ src/features/editor/       EditMode, editing state (reducer), Timeline, ToolBar,
 src/features/editor/tools/ one folder per tool: cut/, compress/ (panel and toolbar entry)
 src/server/editing/        operations.ts (each operation's stages), pipeline.ts (FFmpeg arguments),
                            encoders.ts (settings and speeds), targetSize.ts, estimate.ts,
-                           source.ts (facts from the probe), destination and name checks
-src/worker/exports.ts      runs an export job: FFmpeg, progress, cancel, cleanup
+                           source.ts (facts from the probe), destination.ts (folder and name
+                           checks), keyframes.ts, exports.ts (the exports table),
+                           requests.ts (what the routes share)
+src/worker/exports.ts      runs an export: FFmpeg, progress, cancel, cleanup, hardware check
 src/app/api/exports/       routes of 18.9
 ```
 

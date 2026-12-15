@@ -6,7 +6,7 @@
 // jobs.lane splits the queue so images, videos, dates and control jobs (scan, rank, purge) each have
 // their own concurrency limit and claiming the next one stays an index lookup (spec 11.1).
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -124,6 +124,40 @@ CREATE TABLE IF NOT EXISTS service_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Video exports (spec 18.6). This table is their queue: they do not belong to a root or generation.
+-- source, destinationPath and partPath hold absolute paths and never leave the server.
+CREATE TABLE IF NOT EXISTS exports (
+  id TEXT PRIMARY KEY,
+  sessionId TEXT NOT NULL,
+  mediaId TEXT NOT NULL,
+  state TEXT NOT NULL,
+  project TEXT NOT NULL,
+  settings TEXT NOT NULL,
+  source TEXT NOT NULL,
+  destinationPath TEXT NOT NULL,
+  label TEXT NOT NULL,
+  insideRoot INTEGER NOT NULL,
+  fileName TEXT NOT NULL,
+  partPath TEXT,
+  percent REAL NOT NULL DEFAULT 0,
+  startedAtMs INTEGER,
+  finishedAtMs INTEGER,
+  remainingMs INTEGER,
+  leaseUntilMs INTEGER NOT NULL,
+  errorCode TEXT,
+  createdAtMs INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS exports_by_state ON exports (state, createdAtMs);
+
+-- Folders chosen to save exports in (spec 18.8). Pages only see the id and the label.
+CREATE TABLE IF NOT EXISTS export_destinations (
+  id TEXT PRIMARY KEY,
+  sessionId TEXT NOT NULL,
+  path TEXT NOT NULL,
+  label TEXT NOT NULL,
+  insideRoot INTEGER NOT NULL
+);
 `;
 
 export const TABLES = [
@@ -134,4 +168,6 @@ export const TABLES = [
   "jobs",
   "skipped",
   "service_state",
+  "exports",
+  "export_destinations",
 ] as const;

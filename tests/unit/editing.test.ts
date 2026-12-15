@@ -1,7 +1,9 @@
-// U18: editing on the server, without the routes: project rules, target size, estimate and FFmpeg
-// arguments (spec 18.2 to 18.6). The last block runs the arguments on tiny generated videos.
+// U18: editing on the server, without the routes: project rules, target size, estimate, FFmpeg
+// arguments, and the folder and name checks (spec 18.2 to 18.6, 18.8). The FFmpeg block runs the
+// arguments on tiny generated videos.
 import { execFile } from "node:child_process";
-import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { realpath } from "node:fs";
+import { mkdir, mkdtemp, open, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -16,6 +18,15 @@ import {
   type Operation,
 } from "@/shared/editing/project";
 import { isTrimOnly, keptRanges, mergeRanges } from "@/shared/editing/ranges";
+import {
+  bytesNeeded,
+  checkDestination,
+  folderLabel,
+  freeBytes,
+  freeName,
+  nextName,
+  validName,
+} from "@/server/editing/destination";
 import { estimateExport } from "@/server/editing/estimate";
 import { stagePlan } from "@/server/editing/operations";
 import { buildExportPlan, PlanError, type ExportSettings } from "@/server/editing/pipeline";
@@ -539,5 +550,98 @@ describe.skipIf(!tools.ffmpeg || !tools.ffprobe)("FFmpeg runs the plans", () => 
     // The end can be a frame or two late (spikes.md S7).
     expect(video).toBeGreaterThanOrEqual(2.99);
     expect(video).toBeLessThan(3.1);
+  });
+});
+
+describe("folders and names (spec 18.8)", () => {
+  let base: string;
+  let appData: string;
+  beforeAll(async () => {
+    // Real paths: a temp folder can have a short 8.3 name.
+    base = await promisify(realpath.native)(await mkdtemp(path.join(os.tmpdir(), "lmv-dest-")));
+    appData = path.join(base, "AppData");
+    await mkdir(path.join(base, "Videos", "Beach"), { recursive: true });
+    await mkdir(appData);
+  });
+  afterAll(async () => {
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it("takes a local folder that it can write to, and leaves no test file", async () => {
+    const folder = path.join(base, "Videos");
+    expect(await checkDestination(folder, "Fixed", appData)).toBe(folder);
+    expect((await readdir(folder)).sort()).toEqual(["Beach"]);
+  });
+
+  it("refuses network drives and shares, missing folders, files and the app's data", async () => {
+    const folder = path.join(base, "Videos");
+    expect(await checkDestination(folder, "Network", appData)).toBeNull();
+    expect(await checkDestination("\\\\server\\share\\Videos", null, appData)).toBeNull();
+    expect(await checkDestination("\\\\?\\UNC\\server\\share", null, appData)).toBeNull();
+    expect(await checkDestination(path.join(base, "missing"), "Fixed", appData)).toBeNull();
+    const file = path.join(base, "file.txt");
+    await writeFile(file, "x");
+    expect(await checkDestination(file, "Fixed", appData)).toBeNull();
+    expect(await checkDestination(appData, "Fixed", appData)).toBeNull();
+    await mkdir(path.join(appData, "inside"));
+    expect(await checkDestination(path.join(appData, "inside"), "Fixed", appData)).toBeNull();
+  });
+
+  it("refuses a junction on the way", async () => {
+    const junction = path.join(base, "link");
+    await symlink(path.join(base, "Videos"), junction, "junction");
+    expect(await checkDestination(junction, "Fixed", appData)).toBeNull();
+    expect(await checkDestination(path.join(junction, "Beach"), "Fixed", appData)).toBeNull();
+  });
+
+  it("accepts names Windows accepts", () => {
+    for (const name of [
+      "clip (edited)",
+      "Ünïcödé 日本",
+      "a.b",
+      "x".repeat(200),
+      "CONSOLE",
+      "com10",
+    ])
+      expect(validName(name), name).toBe(true);
+    // prettier-ignore
+    for (const name of ["", "a\\b", "a/b", "a:b", "a*b", "a?b", 'a"b', "a<b", "a>b", "a|b",
+      "tab\there", "dot.", "space ", "CON", "con", "Prn", "AUX", "NUL", "COM1", "com9", "LPT1",
+      "lpt9", "nul.txt", "CON .x", "x".repeat(201)])
+      expect(validName(name), JSON.stringify(name)).toBe(false);
+  });
+
+  it("finds the next free name", async () => {
+    expect(nextName("clip (edited)")).toBe("clip (edited 2)");
+    expect(nextName("clip (edited 9)")).toBe("clip (edited 10)");
+    expect(nextName("clip")).toBe("clip (2)");
+    expect(nextName("clip (2)")).toBe("clip (3)");
+    const folder = path.join(base, "Videos", "Beach");
+    expect(await freeName(folder, "clip (edited)", ".mp4")).toBe("clip (edited)");
+    await writeFile(path.join(folder, "clip (edited).mp4"), "");
+    await writeFile(path.join(folder, "clip (edited 2).mp4"), "");
+    // Another extension is another name.
+    await writeFile(path.join(folder, "clip (edited 3).webm"), "");
+    expect(await freeName(folder, "clip (edited)", ".mp4")).toBe("clip (edited 3)");
+  });
+
+  it("shows a folder by its place in the root, or by name and drive", () => {
+    const root = { canonicalPath: "D:\\Photos", displayName: "Photos" };
+    expect(folderLabel("D:\\Photos\\Trips\\Beach", root)).toEqual({
+      label: "Trips/Beach",
+      insideRoot: true,
+    });
+    expect(folderLabel("d:\\photos", root)).toEqual({ label: "Photos", insideRoot: true });
+    expect(folderLabel("D:\\Photos2", root)).toEqual({ label: "Photos2 (D:)", insideRoot: false });
+    expect(folderLabel("C:\\Users\\me\\Videos", null)).toEqual({
+      label: "Videos (C:)",
+      insideRoot: false,
+    });
+    expect(folderLabel("E:\\", root)).toEqual({ label: "E:\\", insideRoot: false });
+  });
+
+  it("asks for the estimate plus 10 % and 100 MB, and reads the drive's free space", async () => {
+    expect(bytesNeeded(1e9)).toBe(1.2e9);
+    expect(await freeBytes(base)).toBeGreaterThan(0);
   });
 });

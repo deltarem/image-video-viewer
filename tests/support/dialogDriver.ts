@@ -18,14 +18,18 @@ const GWL_EXSTYLE = -20;
 const WS_EX_TOPMOST = 0x8;
 const IDOK = 1;
 const IDCANCEL = 2;
+/** The root picker's titles; the export picker passes its own (spec 18.9). */
 const TITLES = ["Choose a folder to browse", "Browse For Folder"];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function waitForPickerDialog(timeoutMs = 20_000): Promise<unknown> {
+export async function waitForPickerDialog(
+  timeoutMs = 20_000,
+  titles: readonly string[] = TITLES,
+): Promise<unknown> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    for (const title of TITLES) {
+    for (const title of titles) {
       let hwnd: unknown = null;
       while ((hwnd = FindWindowExW(null, hwnd, "#32770", title))) {
         if (IsWindowVisible(hwnd)) return hwnd;

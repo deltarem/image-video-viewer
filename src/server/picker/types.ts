@@ -6,9 +6,12 @@ export type PickResult =
   | { status: "cancelled" }
   | { status: "error"; message: string };
 
+/** "root" chooses a folder to browse (5.2), "export" where to save a video (18.6). */
+export type PickPurpose = "root" | "export";
+
 export interface FolderPicker {
   /** Aborting `signal` closes the dialog; the result is then "cancelled". */
-  pick(startAt?: string, signal?: AbortSignal): Promise<PickResult>;
+  pick(startAt?: string, signal?: AbortSignal, purpose?: PickPurpose): Promise<PickResult>;
 }
 
 export function parsePickerOutput(stdout: string): PickResult {

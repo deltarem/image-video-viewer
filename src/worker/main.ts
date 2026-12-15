@@ -1,5 +1,6 @@
 // Background worker process (spec 3.1). Polls the SQLite job queue every 100 ms when idle,
-// writes a heartbeat every 2 s, and runs scan, rank, dates, thumbnail and purge jobs.
+// writes a heartbeat every 2 s, and runs scan, rank, dates, thumbnail and purge jobs, and video
+// exports one at a time (spec 18.6).
 import os from "node:os";
 import { appDataDir } from "@/server/config";
 import { openCatalogue, setServiceValue, type Db } from "@/server/db/open";
@@ -14,6 +15,7 @@ import {
   type JobRow,
 } from "./jobs";
 import { runDates } from "./dates";
+import { claimExport, cleanUpExports, detectHardware, runExport, type ExportDeps } from "./exports";
 import { runPurge } from "./purge";
 import { runRanks } from "./ranks";
 import { runScan } from "./scanner";
@@ -116,6 +118,29 @@ export async function main(): Promise<void> {
     isOnlineOnly: isOnlineOnlyAsync,
     videoTools: findVideoTools(),
   };
+  // Before the first export can start: files left by a crash go first (spec 18.7).
+  const leftover = await cleanUpExports(db, appDataDir());
+  if (leftover) log(`exports: removed ${leftover} unfinished files`);
+  const exportDeps: ExportDeps = {
+    db,
+    tools: deps.videoTools,
+    appDataDir: appDataDir(),
+    hardware: [],
+    isOnlineOnly: isOnlineOnlyAsync,
+    log,
+  };
+  // About a second; exports wait for it, the job lanes do not.
+  let exportsReady = false;
+  void (deps.videoTools ? detectHardware(deps.videoTools.ffmpeg) : Promise.resolve([]))
+    .catch(() => [])
+    .then((found) => {
+      exportDeps.hardware = found;
+      setServiceValue(db, "hardwareEncoders", found.join(","));
+      log(`hardware encoders: ${found.length ? found.join(", ") : "none"}`);
+      exportsReady = true;
+    });
+  let exporting = false;
+
   const recovered = recoverInterrupted(db);
   if (recovered.restarted.length || recovered.retired.length) {
     log(`recovered: ${recovered.restarted.length} restarted, ${recovered.retired.length} retired`);
@@ -145,6 +170,21 @@ export async function main(): Promise<void> {
           running[lane]--;
           wake();
         });
+      }
+    }
+    if (exportsReady && !exporting) {
+      try {
+        const row = claimExport(db);
+        if (row) {
+          exporting = true;
+          void runExport(exportDeps, row).finally(() => {
+            exporting = false;
+            wake();
+          });
+        }
+      } catch (err) {
+        // A busy database: the next poll tries again.
+        log(`exports: claim failed: ${(err as Error).name}`);
       }
     }
     // Sleep until the next poll, or until a finished job frees its slot.

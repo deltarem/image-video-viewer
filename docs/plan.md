@@ -336,14 +336,15 @@ Two gaps in spec 18 that the plan fixes:
 
 **Export end to end** (worker, routes, no UI yet)
 
-- [ ] **T7.4 Storage.** `exports` and `export_destinations` tables, `job.json`, the `exports\` folder emptied at worker start, `*.lmv-export` ignored by the scanner.
+- [x] **T7.4 Storage.** `exports` and `export_destinations` tables, `job.json`, the `exports\` folder emptied at worker start, `*.lmv-export` ignored by the scanner.
   Spec 4.1, 4.2, 6.1, 18.7. Done when: the scanner test skips the file and a simulated crash leaves nothing behind.
-- [ ] **T7.5 Folder and name checks.** `src/server/editing/destination.ts`: supported drive, no links on the way, not in app data, write test, reserved names, free space, next free name.
+- [x] **T7.5 Folder and name checks.** `src/server/editing/destination.ts`: supported drive, no links on the way, not in app data, write test, reserved names, free space, next free name.
   Spec 18.8. Done when: U18 covers each refusal, including a junction and a network drive.
-- [ ] **T7.6 Export runner.** `src/worker/exports.ts`: original checked again, FFmpeg at below-normal priority, `-progress pipe:1`, percent and time left, lease check, cancel (process tree), failure codes, final rename with `wx`. Hardware encoder detection at worker start.
+- [x] **T7.6 Export runner.** `src/worker/exports.ts`: original checked again, FFmpeg at below-normal priority, `-progress pipe:1`, percent and time left, lease check, cancel (process tree), failure codes, final rename with `wx`. Hardware encoder detection at worker start.
   Spec 18.6 to 18.8. Done when: U19 passes on the format samples, including cancel, failure and crash.
-- [ ] **T7.7 Routes.** `src/app/api/exports/` (destination, estimate, create, status, cancel) and the keyframe route (decision C); CSRF, session ownership, error codes; picker purpose argument.
+- [x] **T7.7 Routes.** `src/app/api/exports/` (destination, estimate, create, status, cancel) and the keyframe route (decision C); CSRF, session ownership, error codes; picker purpose argument.
   Spec 8.2, 18.9. Done when: route tests cover every status code, and no response holds an absolute path.
+  Done in `tests/unit/exports.test.ts` (U19, 100 tests) and U18. All 51 samples export with an exact cut; the 26 in copyable containers also as a copied trim. Two changes from the spec, now in it: a `POST /api/exports/check` route for the dialog's default name and name check (18.9), and the hardware fallback when the encoder fails before its first frame rather than in the first second (18.6). The scanner needed no change: `.lmv-export` is not a media extension. `video_tools_unavailable` is covered for the estimate route only.
 
 **Edit mode** (UI; after decision E)
 

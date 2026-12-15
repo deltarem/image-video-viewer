@@ -1,5 +1,6 @@
 // Figures for the Compress panel and the export dialog (spec 18.5, 18.9). The export uses the same
 // plan, so both always agree.
+import type { EstimateResponse, EstimateWarning, Figures } from "@/shared/editing/api";
 import type { Project } from "@/shared/editing/project";
 import { totalMs } from "@/shared/editing/ranges";
 import { encodeSeconds, videoEncoders, type EncodedFormat, type HardwareEncoder } from "./encoders";
@@ -7,29 +8,6 @@ import { expectedBytes, stagePlan } from "./operations";
 import type { ExportSettings } from "./pipeline";
 import type { EditSource } from "./source";
 import { scaledSize } from "./targetSize";
-
-export type Figures = {
-  bytes: number;
-  width: number;
-  height: number;
-  videoBitrate: number | null;
-  audioBitrate: number | null;
-  durationMs: number;
-};
-
-export type EstimateWarning = "already_small" | "quality_low" | "too_small" | "long_export";
-
-export type Estimate = {
-  original: Figures;
-  result: Figures;
-  /** Smaller than the original by this much, in percent. */
-  compressionPercent: number;
-  warnings: EstimateWarning[];
-  /** With a target size: the smallest that is not refused. */
-  smallestUsefulBytes: number | null;
-  /** Rough time the export takes on the reference PC. */
-  seconds: number;
-};
 
 /** Above this the dialog suggests a smaller picture or Quick Sync (plan.md 11.2, decision D). */
 export const LONG_EXPORT_SECONDS = 3600;
@@ -41,7 +19,7 @@ export function estimateExport(
   settings: ExportSettings,
   source: EditSource,
   hardware: readonly HardwareEncoder[],
-): Estimate {
+): EstimateResponse {
   const stages = stagePlan(project, source);
   const durationMs = totalMs(stages.keep);
   const original: Figures = {

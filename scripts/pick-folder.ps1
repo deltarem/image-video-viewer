@@ -6,14 +6,17 @@
     {"status":"cancelled"}
     {"status":"error","message":"..."}
 
-  The only argument is a starting folder chosen by the server. Request data is never passed here.
+  The arguments are a starting folder chosen by the server and the purpose: 'root' (spec 5.2) or
+  'export' (spec 18.6), which changes the title and shows the new-folder button. Request data is
+  never passed here.
 
   This script deliberately calls no cmdlets (Test-Path, New-Object, ConvertTo-Json, ...).
   In pwsh 7 the first cmdlet call triggers module discovery across PSModulePath, which took
   4-5 s on the development PC (spike S1). Plain .NET calls start in about 0.5 s.
 #>
 param(
-  [string]$StartAt = ''
+  [string]$StartAt = '',
+  [string]$Purpose = 'root'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,8 +89,14 @@ try {
   Write-Trace 'owner-shown'
 
   $dialog = [System.Windows.Forms.FolderBrowserDialog]::new()
-  $dialog.Description = 'Choose a folder to browse'
-  $dialog.ShowNewFolderButton = $false
+  if ($Purpose -eq 'export') {
+    $dialog.Description = 'Choose where to save the video'
+    $dialog.ShowNewFolderButton = $true
+  }
+  else {
+    $dialog.Description = 'Choose a folder to browse'
+    $dialog.ShowNewFolderButton = $false
+  }
   $props = $dialog.GetType().GetProperties().Name
   if ($props -contains 'UseDescriptionForTitle') { $dialog.UseDescriptionForTitle = $true }
   if ($StartAt -and [System.IO.Directory]::Exists($StartAt)) {

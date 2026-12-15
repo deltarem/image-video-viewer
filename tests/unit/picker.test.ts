@@ -94,6 +94,14 @@ describe.skipIf(process.env.LMV_REAL_PICKER !== "1")("Windows picker extras", ()
     await expect.poll(() => isOpen(dialog)).toBe(false);
     expect(topMost).toBe(true);
   });
+
+  it("asks where to save a video, with its own title", async () => {
+    const result = new WindowsFolderPicker().pick(unicodeFolder, undefined, "export");
+    const dialog = await waitForPickerDialog(20_000, ["Choose where to save the video"]);
+    await new Promise((r) => setTimeout(r, 500));
+    pressOk(dialog);
+    expect(await result).toEqual({ status: "selected", path: unicodeFolder, driveType: "Fixed" });
+  });
 });
 
 describe("stub picker extras", () => {
@@ -108,6 +116,19 @@ describe("stub picker extras", () => {
       .split("\n")
       .map((l) => JSON.parse(l));
     expect(calls).toEqual([{ startAt: null }, { startAt: "C:\\Photos" }]);
+  });
+
+  it("records the purpose when it is not the root picker", async () => {
+    const file = path.join(dir, "purpose.json");
+    await writeFile(file, JSON.stringify({ status: "cancelled" }));
+    const picker = new StubFolderPicker(file);
+    await picker.pick("C:\\Videos", undefined, "export");
+    await picker.pick(undefined, undefined, "root");
+    const calls = (await readFile(`${file}.calls`, "utf8"))
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(calls).toEqual([{ startAt: "C:\\Videos", purpose: "export" }, { startAt: null }]);
   });
 });
 
