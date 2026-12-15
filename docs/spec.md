@@ -131,7 +131,7 @@ All under `%LOCALAPPDATA%\LocalMediaViewer\`:
 | `thumbs\<aa>\<bb>\<hash>.webp` | Persistent until LRU eviction or **Clear thumbnail cache** |
 | `thumbs\tmp\` | Thumbnails being written. Emptied when the worker starts. |
 | `thumbs.db` | Persistent index for the thumbnail cache (key, bytes, durationMs, lastAccessMs) and its total size, and the dates found inside files (6.8) |
-| `exports\<id>\` | Pass logs of a running export (18.7). Deleted with the export, and emptied when the worker starts. |
+| `exports\<id>\` | A running export's `job.json` (the path of its unfinished file), `ffconcat` list and pass logs (18.7). Deleted with the export. When the worker starts, it deletes the unfinished files named in any `job.json` left behind, then empties `exports\`. |
 | `logs\app-YYYYMMDD.log` | Rotated daily, 7 days kept. The launcher writes everything that it, the server and the worker print. Absolute paths are replaced before a line is written: `<app>`, `<data>` or `<path>`. |
 
 The scanner MUST skip the `LocalMediaViewer` directory if it lies inside the chosen root.
@@ -205,7 +205,7 @@ Indexes: `(rootId, generation, parentId, nameKey)`, unique `(rootId, generation,
 | thumbnailState | `pending`, `ready`, `failed`, `unavailable`. Online-only items stay `pending` with no job queued. |
 | thumbKey | Cache key hash once known |
 | detectedMime | Set after the first signature check |
-| probe | JSON with container, codecs, picture size, length, protection and interlacing of a video (11.4), null until it is probed |
+| probe | JSON with container, codecs, picture size, length, protection and interlacing of a video (11.4); for editing also the start time, bitrates (file, video, sound), frame rate, and the picture size as shown, with rotation and pixel shape applied (18.5). Null until it is probed |
 
 Indexes: `(rootId, generation, seq)`, `(rootId, generation, folderId, seq)`, `(rootId, generation, globalRank)`, `(rootId, generation, folderId, localRank)`, `(rootId, generation, dateRank, globalRank, folderId, takenMs)`, unique `(rootId, generation, folderId, name)`.
 
@@ -226,7 +226,7 @@ Index: `(state, lane, priority, id)`; unique `(rootId, generation, mediaId, type
 
 **service_state**: key/value rows for `workerHeartbeatMs`, `pickerLock`, `ffmpegAvailable`, `ffprobeAvailable`, `hardwareEncoders` (18.6).
 
-**exports** (18.6): `id, sessionId, mediaId, jobId, state (queued|running|cancelling|done|failed|cancelled), project, settings (JSON), destinationId, fileName, partPath, percent, startedAtMs, remainingMs, leaseUntilMs, errorCode`. `partPath` is the absolute path of the unfinished file and never leaves the server.
+**exports** (18.6): `id, sessionId, mediaId, state (queued|running|cancelling|done|failed|cancelled), project, settings (JSON), destinationId, fileName, partPath, percent, startedAtMs, remainingMs, leaseUntilMs, errorCode`. **[Decision]** This table is the queue of exports; they are not rows of `jobs`, which belong to a root and a generation and are cancelled by a Refresh. `partPath` is the absolute path of the unfinished file and never leaves the server.
 
 **export_destinations** (18.8): `id, sessionId, path, label`.
 
@@ -441,7 +441,7 @@ Routes marked *added* are not in tech.md. They fill gaps needed to implement it.
 | `GET /api/media/{id}/stream/{n}.ts` *added* | Segment `n`, 4 seconds long |
 | `GET /api/media/{id}/frame?at={seconds}` *added* | A small JPEG from near that time, for the seek bar (12.4). `at` is a whole number. 422 `thumbnail_failed` or `video_tools_unavailable`; other errors as for `content` |
 | `DELETE /api/media/{id}/stream` *added* | Stops the conversion of this video. 204 |
-| `POST /api/exports/destination`, `POST /api/exports/estimate`, `POST /api/exports`, `GET` and `DELETE /api/exports/{id}` *added* | Video editing, see 18.9 |
+| `POST /api/exports/destination`, `POST /api/exports/estimate`, `POST /api/exports`, `GET` and `DELETE /api/exports/{id}`, `GET /api/media/{id}/keyframe` *added* | Video editing, see 18.9 |
 | `PUT /api/session/viewer` *added* | Body `{ open: boolean }`. Sets or clears the carousel lease (10.2). 204 |
 | `POST /api/cache/clear` *added* | Deletes the thumbnail cache. Marks `ready` thumbnails in the catalogue as `pending`. 204 |
 
@@ -1144,14 +1144,14 @@ Rules that hold throughout:
 | Folder | Shown as the path inside the root (`Trips/Beach`), or as the folder name and drive (`Videos (C:)`) outside it. **Change folder** opens the folder picker (5.2) | The original's folder |
 | Name | Text, with the extension of the format shown after it and not editable | `<original name> (edited)`, or `(edited 2)` and so on if taken |
 
-- Under the fields: result length, estimated size, and the warnings of 18.5.
+- Under the fields: result length, estimated size, estimated time, and the warnings of 18.5. **[Decision]** When the time is over an hour: "This export will take about 3 hours. A smaller picture (Compress) or another format may be faster." The time comes from the speeds measured on the reference PC (spikes.md S8) and is rough.
 - **Export** checks name and folder on the server first (18.8) and shows any problem next to the field.
 - While it runs the dialog shows a progress bar with percent, "Elapsed 0:42 · About 1:10 left" (the estimate appears after 3 seconds), and **Cancel export**. Closing the dialog, Escape or **Cancel** asks "Stop the export? The unfinished file is deleted." with **Stop export** and **Keep exporting**.
 - When done: "Saved as clip (edited).mp4 in Trips/Beach" with **Done**, which leaves Edit mode without asking. If it failed: the reason in plain words, **Try again** and **Close**.
 
-**Where it runs.** `POST /api/exports` checks the request and queues an `export` job (lane `export`, limit 1, 11.1). The worker runs it. One export at a time in the whole app: another request gets 409 `export_busy`. Progress is written to the `exports` row every 500 ms, and the dialog reads it every 500 ms through `GET /api/exports/{id}`. Each of these reads renews the export's lease. If no one asks for 30 seconds (the tab was closed), the worker stops the export as if cancelled.
+**Where it runs.** `POST /api/exports` checks the request and adds a `queued` row to `exports` (4.2). The worker takes queued exports one at a time, next to its job lanes (11.1), and runs them whatever the root, generation or viewer lease. One export at a time in the whole app: another request gets 409 `export_busy`. Progress is written to the `exports` row every 500 ms, and the dialog reads it every 500 ms through `GET /api/exports/{id}`. Each of these reads renews the export's lease. If no one asks for 30 seconds (the tab was closed), the worker stops the export as if cancelled.
 
-**The pipeline.** The worker turns project and settings into one FFmpeg command, in fixed stages. Each operation adds to one stage only (18.10):
+**The pipeline.** The worker turns project and settings into one FFmpeg command, in fixed stages. Each operation adds only to its own stages (18.10):
 
 | Stage | This release | Later, for example |
 | --- | --- | --- |
@@ -1163,10 +1163,10 @@ Rules that hold throughout:
 - **Encoded exports**: the kept ranges become `trim` and `atrim` pairs joined by the `concat` filter in one `-filter_complex`, followed by the picture filters. Both streams are cut by the same times, so they stay in sync. Measured on a 60 s sample with three kept ranges: video and sound both exactly 34.5 s.
   - With a target size: two-pass libx264, libx265 or libvpx-vp9 at the bitrate from 18.5, with the same presets as below (medium; `cpu-used 4` for VP9, not measured in two-pass). Pass 1 writes no video, only its log file.
   - Without: libx264 CRF 18 preset medium, libx265 CRF 18 preset medium, libvpx-vp9 CRF 28 with `-b:v 0 -deadline good -cpu-used 4 -row-mt 1`. All three gave the same VMAF on generated video, within 0.2 points (spikes.md S8). If the worker found a hardware encoder at start (below), H.264 and H.265 use it instead, with the software encoder as the fallback if it fails in the first second. Quick Sync: `h264_qsv -global_quality 21` and `hevc_qsv -global_quality 20`, preset medium. On generated video they scored up to 2 (H.264) and 3.2 (H.265) VMAF points below the software settings, at 5 to 8 times the speed (spikes.md S8).
-  - Sound as in 18.5 when compressing, otherwise AAC 192 kbps (Opus 160 kbps for WebM). Only the first sound track. No subtitles. Rotation is applied to the picture.
-- **Keep original quality** (one kept part, 18.4): an `ffconcat` list names the original once, with `inpoint` and `outpoint`, read with `-f concat -c copy`. One run, no parts written. Both points count in the file's own clock (MPEG-TS files start at about 1.4 s). `inpoint` is the keyframe's display time for MP4, MOV, M4V, 3GP, MKV and WebM, and 1 ms before the keyframe's decoding time for MTS and M2TS, where the concat demuxer would otherwise drop the keyframe. Measured on generated samples in all nine: 0.1 to 0.3 s, video and sound within 1 ms (spikes.md S7). Other containers are encoded.
+  - Sound as in 18.5 when compressing, otherwise AAC 192 kbps (Opus 160 kbps for WebM), always stereo. Only the first sound track. No subtitles, and no chapters, whose times would be wrong after cuts. Rotation is applied to the picture. MP4 files get `-movflags +faststart`, so they start playing before they are fully read.
+- **Keep original quality** (one kept part, 18.4): an `ffconcat` list names the original once, with `inpoint` and `outpoint`, read with `-f concat -c copy`. The original is opened a second time only for its details (`-map_metadata 1`). MTS and M2TS are written with 192-byte packets, as AVCHD cameras do. One run, no parts written. Both points count in the file's own clock (MPEG-TS files start at about 1.4 s). `inpoint` is the keyframe's display time for MP4, MOV, M4V, 3GP, MKV and WebM, and 1 ms before the keyframe's decoding time for MTS and M2TS, where the concat demuxer would otherwise drop the keyframe. Measured on generated samples in all nine: 0.1 to 0.3 s, video and sound within 1 ms (spikes.md S7). Other containers are encoded.
 - `-map_metadata 0` keeps the recording date in the header, so the new file sorts next to its original in date order (6.8).
-- **Hardware encoders**: at start the worker tries a one-frame encode with `h264_qsv`, `hevc_qsv`, `h264_nvenc`, `hevc_nvenc`, `h264_amf` and `hevc_amf`, and remembers those that work. FFmpeg lists all of them whether the hardware is there or not. On the reference PC the two Quick Sync encoders work and the others fail. Hardware is never used for a target size: its single pass misses the size by more.
+- **Hardware encoders**: at start the worker tries a one-frame encode with `h264_qsv` and `hevc_qsv`, and remembers those that work. FFmpeg lists encoders whether the hardware is there or not. **[Decision]** Only Quick Sync is used: it is the only one with measured settings. NVIDIA (`nvenc`) and AMD (`amf`) encoders could not be tried on the reference PC, so those PCs encode in software. Hardware is never used for a target size: its single pass misses the size by more.
 - FFmpeg runs at the worker's below-normal priority (11.1), with `-progress pipe:1`. Percent is `(finished passes + out_time / D) / passes`. The remaining time is `elapsed × (1 − p) / p`.
 - Decoding stays in software. Memory stays flat: FFmpeg reads the original as a stream.
 
@@ -1174,8 +1174,8 @@ Rules that hold throughout:
 
 - **Cancel**: `DELETE /api/exports/{id}` marks the row. The worker kills FFmpeg and its children, deletes the unfinished file and the pass logs, and sets the row to `cancelled`. The dialog waits for that before it closes.
 - **Failure**: the same cleanup, the row becomes `failed` with a code. FFmpeg's own messages go to the log with paths replaced (4.1), never to the page.
-- **Crash**: at start the worker marks `running` and `queued` exports as `failed` (`interrupted`) and deletes the files they had started. Their paths are in the `exports` row, which is the only place the absolute path of an unfinished file is kept.
-- Pass logs are written under `%LOCALAPPDATA%\LocalMediaViewer\exports\<id>\` and deleted with the export. The worker empties `exports\` when it starts.
+- **Crash**: the launcher deletes the catalogue at start (4.1), so the `exports` rows are gone after a crash. **[Decision]** Each export therefore also writes `exports\<id>\job.json` with the path of its unfinished file before FFmpeg starts. When the worker starts, it deletes every file named in a `job.json` (only names ending in `.lmv-export`), then the folders. If the worker alone crashed, it also marks `running` and `queued` rows as `failed` (`interrupted`).
+- FFmpeg runs in `%LOCALAPPDATA%\LocalMediaViewer\exports\<id>\`, so its pass logs and the `ffconcat` list are written there. The folder is deleted with the export.
 
 ### 18.8 Files and folders
 
@@ -1193,7 +1193,8 @@ Rules that hold throughout:
 | Method and route | Result |
 | --- | --- |
 | `POST /api/exports/destination` | Body `{ startAt?: destinationId }`. Opens the folder picker (5.2) titled "Choose where to save the video", with the new-folder button. 201 `{ destinationId, label }`, 204 on cancel, 409 `picker_busy`, 422 `destination_unavailable` |
-| `POST /api/exports/estimate` | Body `{ project, format, cutMode }`. 200 with original and result: `bytes`, `width`, `height`, `videoBitrate`, `audioBitrate`, `durationMs`, plus `compressionPercent`, `warnings` and `smallestUsefulBytes`. 422 `edit_invalid` |
+| `POST /api/exports/estimate` | Body `{ project, format, cutMode }`. 200 with original and result: `bytes`, `width`, `height`, `videoBitrate`, `audioBitrate`, `durationMs`, plus `compressionPercent`, `warnings` (`already_small`, `quality_low`, `too_small`, `long_export`), `smallestUsefulBytes` and `seconds`. 422 `edit_invalid` |
+| `GET /api/media/{id}/keyframe?near=<ms>` | **[Decision]** The keyframe nearest to a time, where a copied trim would start (18.4): 200 `{ ms }`. FFprobe reads only about 10 s around the time (`-read_intervals`), so long files stay fast. 422 `not_editable`, other errors as for `frame` |
 | `POST /api/exports` | Body `{ project, format, cutMode, destinationId, name }`. 202 `{ exportId, fileName }`. 409 `export_busy` or `file_exists`; 422 `edit_invalid`, `invalid_name`, `destination_unavailable`, `not_enough_space`, `target_too_small`, `not_editable`, `video_tools_unavailable`; other errors as for `content` |
 | `GET /api/exports/{id}` | `{ state, percent, elapsedMs, remainingMs, fileName, label, errorCode }`. Renews the lease (18.6) |
 | `DELETE /api/exports/{id}` | Cancels. 202, then the state becomes `cancelled` |
@@ -1203,16 +1204,18 @@ All are session-bound and need the CSRF token for POST and DELETE (8.1). An expo
 ### 18.10 Modules and adding a tool
 
 ```
-src/shared/editing/        project schema, operation types and the registry of operations
+src/shared/editing/        project.ts (schema, operations and their registry), ranges.ts,
+                           formats.ts (export formats, cut modes, copyable containers)
 src/features/editor/       EditMode, editing state (reducer), Timeline, ToolBar, ExportDialog
 src/features/editor/tools/ one folder per tool: cut/, compress/ (panel and toolbar entry)
-src/server/editing/        pipeline (stages to FFmpeg arguments), targetSize, estimate,
-                           destination and name checks, hardware encoder detection
+src/server/editing/        operations.ts (each operation's stages), pipeline.ts (FFmpeg arguments),
+                           encoders.ts (settings and speeds), targetSize.ts, estimate.ts,
+                           source.ts (facts from the probe), destination and name checks
 src/worker/exports.ts      runs an export job: FFmpeg, progress, cancel, cleanup
 src/app/api/exports/       routes of 18.9
 ```
 
-- Every operation implements one interface in `src/shared/editing`: its `type`, a zod schema, `validate(info)`, and a short description for the export summary. The server side adds `contribute(stage, plan)` for the one stage it belongs to. The registry lists the operations; the pipeline, the state and the export only go through it.
+- Every operation implements one interface in `src/shared/editing`: its `type`, a zod schema, `validate(info)`, and a short description for the export summary. The server side adds `contribute(stage, plan)`, called for each stage in order. Cut adds to stage 1 (the kept parts). Compress decides the picture size in stage 2 and the bitrates that stage 4 uses. The registry lists the operations; the pipeline, the state and the export only go through it.
 - The UI side of a tool is a panel and a toolbar entry registered in `src/features/editor/tools/`. The tool bar shows what is registered.
 - Playback in Edit mode uses the viewer's player and controls (10.8, 10.10). Timeline pictures use the seek bar route (12.4).
 - **Adding a tool** (for example rotation): add `rotate` to the registry with its schema and validation; add its stage contribution on the server (a `transpose` filter in stage 2); add its panel. The pipeline, the export, the state and the other tools do not change. A new operation type raises the project `version` only if an old project would now mean something else.

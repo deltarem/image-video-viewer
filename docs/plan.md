@@ -27,7 +27,8 @@ This plan turns [spec.md](./spec.md) into an ordered list of work. Visual and wo
 | 4 | Refresh, root changes, several tabs, failures, security | 4 | 5 days |
 | 5 | Performance measurement and fixes | 5 | 5 days |
 | 6 | Release preparation | none | 2 days |
-| | **Total** | | **about 38 working days** |
+| 7 | Video editing: cut, compress, export | 6 | 18 days |
+| | **Total** | | **about 56 working days** |
 
 ```
 P0 setup & spikes
@@ -43,6 +44,8 @@ P4 hardening  ----+
 P5 performance <--+
    |
 P6 release
+   |
+P7 video editing (after approval, 11.2)
 ```
 
 ---
@@ -284,7 +287,112 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 
 ---
 
-## 11. Risks
+## 11. Phase 7: Video editing
+
+From [video-edit-intend.md](./video-edit-intend.md) and spec 18. Its section 11 asks for the analysis, recommendations and plan to be approved before development starts, so **nothing in this phase is started until the user approves it**, including the open decisions in 11.2.
+
+### 11.1 Analysis
+
+What exists and is reused:
+
+| Need | Existing part | Change |
+| --- | --- | --- |
+| Reading the original safely | `openOriginal` and the checks of spec 12.1 | None. The worker checks the original again when the export starts |
+| Video facts (codecs, size, length, protection) | `probeVideo`, stored in `media.probe` | Add bitrates, frame rate and the first sound track's channels. `SCHEMA_VERSION` goes up; the catalogue is rebuilt each session anyway |
+| Timeline pictures | `GET /api/media/{id}/frame` (spec 12.4) and `FrameLoader` | None |
+| Playing in Edit mode | `VideoSlide`, `VideoControls`, `playerActions.ts` | Skipping removed sections is added in `playerActions.ts`, where media elements may be changed (lint rule) |
+| Choosing a folder | `pick-folder.ps1`, `FolderPicker`, stub picker | A purpose argument: dialog title and the new-folder button |
+| Checking a folder | `isSupportedLocation` and the root checks (spec 5.3) | Shared with the destination check |
+| Background work | Worker process, lanes, below-normal priority | A separate loop for exports (11.2, decision A) |
+| New files in the grid | Refresh (spec 6.5) | Started when the viewer closes, if the export went inside the root |
+| Hardware encoders | `availableEncoders` (H.264 Quick Sync only) | Tests every encoder of spec 18.6 at worker start |
+
+Two gaps in spec 18 that the plan fixes:
+
+- **Crash cleanup.** Spec 18.7 finds unfinished exports through the `exports` table, but the launcher deletes the catalogue at every start (spec 4.1), so after a crash the record is gone. Each export also writes a small `exports\<id>\job.json` holding the unfinished file's path. The worker reads these at start, deletes the files and then the folders.
+- **The job queue.** Rows in `jobs` belong to a root and a generation, are cancelled when a Refresh in any tab starts a new generation, and wait while the root's drive is gone. None of this fits an export, whose file can be anywhere. The `exports` table is its own queue instead.
+
+### 11.2 Decisions to confirm
+
+| | Question | Recommendation | Why |
+| --- | --- | --- | --- |
+| A | Queue for exports | The `exports` table is the queue; the worker runs one export at a time from it | Exports outlive Refreshes and root changes, and need no root or generation (11.1) |
+| B | Crash cleanup | A `job.json` per export in the app data folder | The catalogue is deleted at start (11.1) |
+| C | Where the copied trim starts | New route `GET /api/media/{id}/keyframe?near=<ms>`. FFprobe reads only about 10 s around the point (`-read_intervals`), so long files stay fast | The timeline must show where a **Keep original quality** export really starts (spec 18.4) |
+| D | Long 4K exports take hours in software (spikes.md S8) | Keep the settings. Show the estimated time in the export dialog, and a warning above 1 hour suggesting the original resolution is not needed or Quick Sync (no target size) | The user can choose before waiting; faster presets were not measured |
+| E | Look of Edit mode | Draft brand.md 8.7 (Edit mode, timeline, export dialog) first, and confirm it from screenshots before the UI tasks | brand.md has no editing screens yet |
+
+### 11.3 Tasks
+
+**Model and FFmpeg plan** (pure functions, no files written)
+
+- [x] **T7.1 Editing model.** `src/shared/editing/`: project schema (zod), `Operation` interface, registry, `cut` and `compress` with their validation; time ranges merged and sorted; kept ranges from removed ones.
+  Spec 18.2, 18.4, 18.10. Done when: U18 covers merging, limits (100 sections, 1 s left) and invalid projects.
+- [x] **T7.2 Target size and estimate.** `src/server/editing/targetSize.ts`, `estimate.ts`: bitrate, sound bitrate, resolution steps at 0.035 bits per pixel, warnings, smallest useful size, estimated time. Probe gains bitrates and frame rate.
+  Spec 18.5. Done when: U18 checks the S8 example figures and every warning.
+- [x] **T7.3 Pipeline.** `src/server/editing/pipeline.ts`: stages of spec 18.6 turned into FFmpeg arguments for each format and mode: Exact with `trim`/`atrim` and `concat`, two-pass for a target size, hardware with software fallback, copied trim with `ffconcat` and the per-container `inpoint` rule of S7.
+  Spec 18.6, 18.10. Done when: U18 compares the arguments for each case with expected lists.
+  Done in `tests/unit/editing.test.ts`, which also runs the arguments with FFmpeg on small generated videos (multi-cut in sync, two-pass in all three formats, copied trim). Only Quick Sync is used as hardware (spec 18.6). The export runner of T7.6 still has to prove them on every format sample (U19).
+
+**Export end to end** (worker, routes, no UI yet)
+
+- [ ] **T7.4 Storage.** `exports` and `export_destinations` tables, `job.json`, the `exports\` folder emptied at worker start, `*.lmv-export` ignored by the scanner.
+  Spec 4.1, 4.2, 6.1, 18.7. Done when: the scanner test skips the file and a simulated crash leaves nothing behind.
+- [ ] **T7.5 Folder and name checks.** `src/server/editing/destination.ts`: supported drive, no links on the way, not in app data, write test, reserved names, free space, next free name.
+  Spec 18.8. Done when: U18 covers each refusal, including a junction and a network drive.
+- [ ] **T7.6 Export runner.** `src/worker/exports.ts`: original checked again, FFmpeg at below-normal priority, `-progress pipe:1`, percent and time left, lease check, cancel (process tree), failure codes, final rename with `wx`. Hardware encoder detection at worker start.
+  Spec 18.6 to 18.8. Done when: U19 passes on the format samples, including cancel, failure and crash.
+- [ ] **T7.7 Routes.** `src/app/api/exports/` (destination, estimate, create, status, cancel) and the keyframe route (decision C); CSRF, session ownership, error codes; picker purpose argument.
+  Spec 8.2, 18.9. Done when: route tests cover every status code, and no response holds an absolute path.
+
+**Edit mode** (UI; after decision E)
+
+- [ ] **T7.8 Edit mode shell.** **Edit** button and its disabled reasons, Edit mode inside `MediaCarouselDialog`, reducer state, tool bar from the registry, discard question, keys, `beforeunload`.
+  Spec 18.1, 18.2, 10.3, 10.4. Done when: C10 covers entering, leaving and the keys, and View mode behaves as before (all viewer tests pass).
+- [ ] **T7.9 Timeline.** `Timeline.tsx`: picture strip through `FrameLoader`, playhead, removed sections, handles as sliders with keys, original and result length.
+  Spec 18.3. Done when: C10 covers pointer and keyboard editing of sections.
+- [ ] **T7.10 Cut tool.** Remove section, list with typed times and **Restore**, preview that jumps with `requestVideoFrameCallback`, cut mode choice (copy only for trims) with the keyframe start shown.
+  Spec 18.4. Done when: C10 covers the list and the cut mode rules, and a browser test confirms the preview jumps (as S9).
+- [ ] **T7.11 Compress tool.** Target size field, figures from the estimate route, warnings, export refused when too small.
+  Spec 18.5. Done when: C10 covers figures and warnings.
+- [ ] **T7.12 Export dialog.** Format, folder, name, estimate and warnings, progress with time left, cancel question, done and failure states; Refresh after the viewer closes when saved inside the root.
+  Spec 18.6, 18.8. Done when: C10 covers each state and E24 passes.
+
+**Finish**
+
+- [ ] **T7.13 Accessibility and performance.** axe, keyboard-only and 200 % zoom in Edit mode; P2 measured while an export runs.
+  Brand 11, spec 14. Done when: no serious or critical axe findings, and P2 meets its limit during an export.
+- [ ] **T7.14 Real footage check.** The S8 figures were from generated video. Repeat the size and threshold checks on a few real videos chosen by the user, and adjust spec 18.5 if needed.
+  Done when: spikes.md records the results.
+- [ ] **T7.15 Docs.** Intend.md, tech.md, brand.md, README, formats.md, status.md; spec.md for anything that changed while building.
+  Done when: no document still says the app never writes files.
+
+**Phase 7 exit:** U1 to U19, C1 to C10, E1 to E24 and M7 pass, and the full browser suite passes in Edge and Chrome.
+
+### 11.4 Estimate and order
+
+| Group | Tasks | Estimate |
+| --- | --- | --- |
+| Model and FFmpeg plan | T7.1 to T7.3 | 3 days |
+| Export end to end | T7.4 to T7.7 | 4 days |
+| Edit mode | T7.8 to T7.12 | 8 days |
+| Finish | T7.13 to T7.15 | 3 days |
+| | **Total** | **about 18 days** |
+
+The server side comes first, so exports are proven on the format samples before any screen is built. Each group ends with all existing tests passing; View mode, the grid and playback stay as they are.
+
+### 11.5 Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| Real footage compresses differently from the generated video of S8 | High | Wrong resolution steps or size warnings | T7.14 with the user's videos before release |
+| A camera file breaks the copied trim (open GOP, edit lists, variable frame rate) | Medium | Picture starts in the wrong place | U19 on every format sample; Exact stays the default |
+| An export slows playback, and converted videos stall | Medium | Stutter while exporting | Below-normal priority; P2 measured in T7.13 |
+| The process tree is not killed on cancel | Low | FFmpeg keeps running and holds the file | Cancel test in U19 checks for FFmpeg processes, as the formats test does |
+
+---
+
+## 12. Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
@@ -296,7 +404,7 @@ Each spike is a throwaway branch with a short written result added to `docs/spik
 | OneDrive behaviour differs between versions | Low | Unexpected downloads | S6 and M6 on a real account; attribute rechecked before every read |
 | Large fixtures need about 50 GB per 30,000-file set | Medium | Slows performance work | Generate once on the reference PC and reuse; stress set optional; `--smooth` for quick runs |
 
-## 12. Definition of done (every task)
+## 13. Definition of done (every task)
 
 - Code merged with lint, typecheck and tests green in CI.
 - The tests named in the task exist and pass.

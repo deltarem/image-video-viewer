@@ -8,10 +8,22 @@ const PROBE_TIMEOUT_MS = 10_000;
 /** Counting the frames of a bare video stream reads the whole file. */
 const COUNT_TIMEOUT_MS = 30_000;
 
-export type VideoProbe = VideoInfo & { interlaced: boolean };
+/** Bits per second and frames per second are null when the file does not say. */
+export type VideoProbe = VideoInfo & {
+  interlaced: boolean;
+  /** Time of the first packet in the file's own clock. MPEG-TS files often start at 1.4 s. */
+  startSeconds: number;
+  bitRate: number | null;
+  videoBitRate: number | null;
+  audioBitRate: number | null;
+  frameRate: number | null;
+  /** The picture as shown: rotation and the shape of its pixels applied. */
+  displayWidth: number | null;
+  displayHeight: number | null;
+};
 
 type Output = {
-  format?: { format_name?: string; duration?: string };
+  format?: { format_name?: string; duration?: string; start_time?: string; bit_rate?: string };
   streams?: {
     codec_type?: string;
     codec_name?: string;
@@ -19,7 +31,13 @@ type Output = {
     height?: number;
     field_order?: string;
     avg_frame_rate?: string;
+    r_frame_rate?: string;
+    bit_rate?: string;
     nb_read_packets?: string;
+    /** Matroska keeps bitrates here. */
+    tags?: { BPS?: string };
+    sample_aspect_ratio?: string;
+    side_data_list?: { rotation?: number }[];
     disposition?: { attached_pic?: number };
   }[];
 };
@@ -101,7 +119,7 @@ export async function probeVideo(
     exe,
     [
       "-show_entries",
-      "format=format_name,duration:stream=codec_type,codec_name,width,height,field_order:stream_disposition=attached_pic",
+      "format=format_name,duration,start_time,bit_rate:stream=codec_type,codec_name,width,height,field_order,avg_frame_rate,r_frame_rate,bit_rate,sample_aspect_ratio:stream_tags=BPS:stream_side_data=rotation:stream_disposition=attached_pic",
     ],
     opened.path,
     PROBE_TIMEOUT_MS,
@@ -128,5 +146,35 @@ export async function probeVideo(
     durationMs: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : null,
     protected: await isProtected(opened.handle, opened.type.mime, sizeBytes),
     interlaced: !["progressive", "unknown", undefined].includes(video?.field_order),
+    startSeconds: positive(Number(format?.start_time)) ?? 0,
+    bitRate: positive(Number(format?.bit_rate)),
+    videoBitRate: video ? streamBitRate(video) : null,
+    audioBitRate: audio ? streamBitRate(audio) : null,
+    frameRate: video ? (rate(video.avg_frame_rate) ?? rate(video.r_frame_rate)) : null,
+    ...shown(video),
   };
+}
+
+/** FFmpeg turns the picture before any filter, so this is the size that filters see. */
+function shown(video: NonNullable<Output["streams"]>[number] | undefined) {
+  if (!video?.width || !video.height) return { displayWidth: null, displayHeight: null };
+  const [x, y] = (video.sample_aspect_ratio ?? "").split(":").map(Number);
+  const pixel = x && y ? x / y : 1;
+  const width = Math.round(video.width * pixel);
+  const turned = video.side_data_list?.some((d) => Math.abs(d.rotation ?? 0) % 180 === 90);
+  return turned
+    ? { displayWidth: video.height, displayHeight: width }
+    : { displayWidth: width, displayHeight: video.height };
+}
+
+const positive = (n: number) => (Number.isFinite(n) && n > 0 ? n : null);
+
+const streamBitRate = (s: { bit_rate?: string; tags?: { BPS?: string } }) =>
+  positive(Number(s.bit_rate)) ?? positive(Number(s.tags?.BPS));
+
+/** "30000/1001" as 29.97. "0/0" and rates above 240 are not usable. */
+function rate(text: string | undefined): number | null {
+  const [frames, per] = (text ?? "").split("/").map(Number);
+  const fps = positive((frames ?? NaN) / (per ?? NaN));
+  return fps !== null && fps <= 240 ? fps : null;
 }
